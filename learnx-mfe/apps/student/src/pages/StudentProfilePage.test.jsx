@@ -259,4 +259,65 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Dan PG')).toBeInTheDocument();
   });
+
+  it('preserves authenticated viewer followingCount independently of target followingCount in student discovery', async () => {
+    const user = userEvent.setup();
+    socialService.getMyProfile.mockResolvedValue({
+      ...ownProfile,
+      followersCount: 2,
+      followingCount: 1,
+    });
+    socialService.searchProfiles.mockResolvedValue({
+      items: [
+        {
+          ...peerProfile,
+          followersCount: 4,
+          followingCount: 9,
+          isFollowing: false,
+        },
+      ],
+      nextCursor: null,
+      hasNextPage: false,
+    });
+    socialService.followStudent.mockResolvedValue({
+      followingStudentId: BOB_ID,
+      following: true,
+      followersCount: 5,
+      followingCount: 9, // target's followingCount, distinct from viewer's followingCount (1 -> 2)
+    });
+    socialService.unfollowStudent.mockResolvedValue({
+      followingStudentId: BOB_ID,
+      following: false,
+      followersCount: 4,
+      followingCount: 9,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/student/profile']}>
+        <Routes>
+          <Route path="/student/profile" element={<StudentProfilePage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Bob SQL')).toBeInTheDocument();
+    const followingLink = screen.getByRole('link', { name: /Following/i });
+    expect(followingLink).toHaveTextContent('1 Following');
+
+    await user.click(screen.getByRole('button', { name: 'Follow' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Following' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: /Following/i })).toHaveTextContent('2 Following');
+    expect(screen.getByRole('link', { name: /Following/i })).not.toHaveTextContent('9 Following');
+    expect(screen.getByText('5 followers')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Following' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Follow' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: /Following/i })).toHaveTextContent('1 Following');
+    expect(screen.getByText('4 followers')).toBeInTheDocument();
+  });
 });

@@ -104,7 +104,10 @@ export function StudentProfilePage() {
 
   async function handleSearchFollowToggle({ studentId: targetId, nextFollowing }) {
     const previousItems = searchResults;
-    const previousProfile = profile;
+    const targetItem = previousItems.find((item) => item.id === targetId);
+    const wasFollowing = Boolean(targetItem?.isFollowing);
+    const viewerDelta = wasFollowing === nextFollowing ? 0 : nextFollowing ? 1 : -1;
+
     setSearchError('');
     setSearchResults((prev) =>
       prev.map((item) =>
@@ -112,17 +115,17 @@ export function StudentProfilePage() {
           ? {
               ...item,
               isFollowing: nextFollowing,
-              followersCount: Math.max(0, (item.followersCount ?? 0) + (nextFollowing ? 1 : -1)),
+              followersCount: Math.max(0, (item.followersCount ?? 0) + viewerDelta),
             }
           : item
       )
     );
-    if (profile?.isOwnProfile) {
+    if (profile?.isOwnProfile && viewerDelta !== 0) {
       setProfile((curr) =>
-        curr
+        curr && curr.isOwnProfile
           ? {
               ...curr,
-              followingCount: Math.max(0, (curr.followingCount ?? 0) + (nextFollowing ? 1 : -1)),
+              followingCount: Math.max(0, (curr.followingCount ?? 0) + viewerDelta),
             }
           : curr
       );
@@ -144,9 +147,30 @@ export function StudentProfilePage() {
             : item
         )
       );
+      // Reconcile only the authenticated viewer's followingCount delta without ever
+      // overwriting it with res.followingCount (which belongs to the target student).
+      if (profile?.isOwnProfile && res.following !== nextFollowing && viewerDelta !== 0) {
+        setProfile((curr) =>
+          curr && curr.isOwnProfile
+            ? {
+                ...curr,
+                followingCount: Math.max(0, (curr.followingCount ?? 0) - viewerDelta),
+              }
+            : curr
+        );
+      }
     } catch (err) {
       setSearchResults(previousItems);
-      setProfile(previousProfile);
+      if (profile?.isOwnProfile && viewerDelta !== 0) {
+        setProfile((curr) =>
+          curr && curr.isOwnProfile
+            ? {
+                ...curr,
+                followingCount: Math.max(0, (curr.followingCount ?? 0) - viewerDelta),
+              }
+            : curr
+        );
+      }
       setSearchError(err.message || 'Unable to update follow status');
     }
   }
