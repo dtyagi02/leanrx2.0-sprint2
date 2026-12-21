@@ -10,7 +10,7 @@ flowchart LR
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
   P7["Social Phase 7<br/>Moderation<br/>(Complete - P7.1 to P7.4)"]
-  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.1 Infra Complete - P8.2 to P8.4 Pending)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.1 & P8.2 Complete - P8.3 to P8.4 Pending)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
@@ -91,12 +91,11 @@ flowchart LR
 
 ---
 
-## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PHASE 8.1 COMPLETE (PHASES 8.2–8.4 PENDING)**
+## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PHASE 8.2 COMPLETE (PHASES 8.3–8.4 PENDING)**
 - **Dependencies:** Social Phases 2–7.
-- **Stage 8.0 Reconciliation Artifacts (Complete):** [`SOCIAL_PHASE8_PREFLIGHT_REPORT.md`](./SOCIAL_PHASE8_PREFLIGHT_REPORT.md), [`SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md`](./SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md), [`SOCIAL_PHASE8_GAP_REGISTER.md`](./SOCIAL_PHASE8_GAP_REGISTER.md), [`SOCIAL_PHASE8_EXECUTION_PLAN.md`](./SOCIAL_PHASE8_EXECUTION_PLAN.md).
-- **Stage 8.1 E2E Infrastructure & Fixtures (Complete + P8.1.1 Hardened):** Added `learnx-mfe/e2e/helpers/e2eInfra.mjs`, hardened `learnx-mfe/e2e/global-setup.mjs` (`resolveValidatedE2eEnvironment()` distinguishing absent default `learnx_test` from explicitly empty/whitespace/`learnx`/`*prod*` values, `SELECT current_database()`, `dist/` presence, JSON `/api/health/ready` + `remoteEntry.js` readiness, isolated `e2e_moderator` via `configureSocialModerator({ transfer: true, useTestDatabase: true })`, strict token-boundary `filterRunAuditLogs()` + cursor-paginated `fetchRunAuditLogsViaApi()`, `try/catch` startup cleanup), and verified `phase8-1-infra.spec.js` (`2/2`, `24.1s`) plus two consecutive full `test:e2e` runs (`8/8` passed in `49.9s` and `51.9s`).
+- **Stage 8.0–8.1 Complete:** Reconciled acceptance baseline + hardened `global-setup.mjs` / `e2eInfra.mjs` / `phase8-1-infra.spec.js`.
+- **Stage 8.2 Student Social Workflows E2E (Complete):** Added `learnx-mfe/e2e/helpers/socialE2eHelpers.mjs`, `phase8-2-profiles-follows.spec.js`, `phase8-2-discussions-comments.spec.js`, and `phase8-2-feeds-sessions-privacy.spec.js` covering Acceptance Matrix `S1`–`S11` and `S13` (`5/5` focused, `13/13` passed twice consecutively in `2.0m`).
 - **Remaining Execution Stages:**
-  - **Phase 8.2:** Real-browser Student social workflows E2E (`S1`–`S9`, `S13`: profiles, follows, subject discussions, comments/1-level replies, placeholder-free thread delete, pagination, session isolation).
   - **Phase 8.3:** Reporting & Moderation E2E (`S12`, `A3`, `A5`–`A9`: `ReportDialog`, designated moderator vs ordinary `ADMIN`, queue filters, report transitions, hide/restore/remove, read-only audit viewer).
-  - **Phase 8.4:** Archival, privacy, GraphQL isolation, full DB/backend/frontend/build/Playwright regression gate, and documentation closure.
+  - **Phase 8.4:** Archival UI, comment pagination, live blocked-user & GraphQL isolation, full DB/backend/frontend/build/Playwright regression gate, and documentation closure.
 - **Acceptance Criteria:** Zero `CRITICAL`/`HIGH` gaps, 100% pass rates across backend integration, frontend unit/RTL, all 3 production builds, and full LMS + Social + Moderation Playwright E2E suites.

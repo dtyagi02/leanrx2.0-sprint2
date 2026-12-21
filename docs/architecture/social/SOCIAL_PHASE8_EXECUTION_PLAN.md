@@ -1,6 +1,6 @@
 # LearnX — Social Development Phase 8 Execution Plan
 
-**Status:** Phase 8.1 Complete (Ready for Phase 8.2 Student Social E2E Authorization)
+**Status:** Phase 8.2 Complete (Ready for Phase 8.3 Moderation E2E Authorization)
 
 Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage stops at its exit gate for verification before advancing.
 
@@ -26,16 +26,14 @@ Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage
 
 ---
 
-## Stage 8.2 — Student Social Workflows E2E (`S1`–`S9`, `S13`)
-- **Scope:** Add real-browser Playwright coverage for Phases 2–6 student social journeys currently verified only in Vitest/Supertest (`E2E-COV-02`).
-- **Exact Deliverables:** E2E test suite (`learnx-mfe/e2e/social-workflows.spec.js` or structured `describe` blocks) covering:
-  - Profile view/edit (`name`, `bio`, immutable `username`), student discovery, follow/unfollow + `/followers` & `/following` lists, and viewer-scoped `followersCount`/`followingCount`.
-  - General post edit, Subject `Course Discussions` navigation and posting, 1-level comments & replies (edit, delete, no reply-to-reply button), and parent deletion hiding entire reply thread without placeholders.
-  - Unfollowing removes peer posts from Following tab, multi-page `Load more` cursor pagination without duplicates, and logout/session switch (`resetSocialData`) isolation.
-- **Dependencies:** Phase 8.1 complete.
-- **Required Tests:** New Phase 8.2 Playwright tests + existing Phase 6 scenarios passing (`0` page/console/`5xx` errors).
-- **Acceptance Criteria:** All matrix scenarios `S1`–`S9` and `S13` reach **Verified in Playwright**.
-- **Stop Condition:** Stop and report Phase 8.2 E2E results before Phase 8.3.
+## Stage 8.2 — Student Social Workflows E2E (`S1`–`S11`, `S13`) (**COMPLETE**)
+- **Scope:** Implemented real-browser Playwright coverage for Phases 2–6 student social journeys across `Host`, `StudentApp`, Express APIs, Redux `socialSlice`, and `learnx_test` (`E2E-COV-02`).
+- **Delivered:**
+  - [`learnx-mfe/e2e/helpers/socialE2eHelpers.mjs`](../../../learnx-mfe/e2e/helpers/socialE2eHelpers.mjs) — Shared isolated student/subject/enrollment fixture builders and multi-context browser sign-in helpers.
+  - [`learnx-mfe/e2e/phase8-2-profiles-follows.spec.js`](../../../learnx-mfe/e2e/phase8-2-profiles-follows.spec.js) (`1` test) — Profile edit validation & persistence, peer privacy, discovery (blocked exclusion), follow/unfollow, `/followers` & `/following`, viewer-scoped counts, and self-follow `400`.
+  - [`learnx-mfe/e2e/phase8-2-discussions-comments.spec.js`](../../../learnx-mfe/e2e/phase8-2-discussions-comments.spec.js) (`2` tests) — General post CRUD & `403`, 1-level comments & replies editing/deletion, placeholder-free parent thread deletion, Subject enrollment `403` vs `ENROLLED`/`IN_PROGRESS`/`COMPLETED`, and Archived Subject read-only `409`.
+  - [`learnx-mfe/e2e/phase8-2-feeds-sessions-privacy.spec.js`](../../../learnx-mfe/e2e/phase8-2-feeds-sessions-privacy.spec.js) (`2` tests) — Submit-only search, Clear, multi-page cursor pagination (`Load more`) with mid-pagination insert & `HIDDEN`/`REMOVED` exclusion, Following feed & unfollow invalidation, privacy/count assertions, and concurrent context/Redux session isolation (`S13`).
+- **Verified Results:** Focused Phase 8.2 run (`5/5` passed in `1.3m`) + two consecutive full `npm --prefix learnx-mfe run test:e2e` runs (`13/13` passed in `2.0m`, then `13/13` passed in `2.0m`, zero failures/skips). Phases `8.3`–`8.4` remain pending.
 
 ---
 
