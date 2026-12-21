@@ -1,57 +1,121 @@
-# LearnX — Social Development Phase 8 Acceptance Test Matrix
+# LearnX — Social Development Phase 8 Acceptance Matrix
 
-**Status:** Planned Phase 8 Acceptance Specification (Execution Pending Phase 7 + Phase 8 Authorization)
-
-Every scenario lists: **Priority**, **Test Data**, **Preconditions**, **Steps**, **Backend Assertions**, **Frontend Assertions**, **Expected Result**, and **Current Execution Status**.
-
----
-
-## 1. Student Workflows (`S1`–`S15`)
-
-| ID | Scenario | Priority | Preconditions & Test Data | Steps | Backend Assertions | Frontend Assertions | Current Status |
-|---|---|---|---|---|---|---|---|
-| **S1** | Student signs in & loads Community | P0 | Active student `Alice` (`STUDENT`); General posts seeded | Log in at `/student`; click `Community` nav link | `POST /api/auth/login` `200`; `GET /api/social/posts?feed=general` `200` | Auth cookie set; Community General tab active; `PostComposer` & feed cards visible | **Partially Covered (E2E Scenario 5)** |
-| **S2** | Student opens & inspects Community | P0 | `Alice` authenticated | Navigate `/student/community`; verify post card author links, badge, timestamps, likes, comments count | `200` `{ items, nextCursor, hasNextPage }` | Clean cards, zero `5xx`/console errors | **Covered (E2E Scenario 5)** |
-| **S3** | Student creates general discussion | P0 | `Alice` authenticated | Fill `Title` & `Body`; click `Publish Post` | `POST /api/social/posts` `201` (`scope: 'GENERAL'`, DB row created) | New post prepended to General feed; `your postsCount` incremented | **Covered (E2E Scenario 4 & 5)** |
-| **S4** | Peer views & interacts with post | P0 | `Bob` (`STUDENT`) signed in cleanly | Open `/student/community`; open Alice's post; like & comment | `GET /posts/:id` `200`; `PUT .../like` `200`; `POST .../comments` `201` | Like button `aria-pressed="true"`, comment visible, counts updated | **Partially Covered (Needs peer browser interaction in Phase 8 E2E)** |
-| **S5** | Mutual follow & unfollow | P0 | Active students `Alice`, `Bob` | `Alice` opens `Bob`'s profile -> `Follow` -> check `/followers` & `/following` -> `Unfollow` | `POST/DELETE /api/social/follows/:id` `200`; DB `student_follows` edge created/deleted; counts accurate | Button toggles `Follow` <-> `Following`; viewer `followingCount` stays independent of target | **Implemented & Verified in RTL/Vitest; Missing Followers/Following list E2E** |
-| **S6** | Personalized `Following` feed | P0 | `Alice` follows `Bob`, not `Carol` | Open `/student/community` -> click `Following` tab | `GET /api/social/posts?feed=following` `200`; returns `Bob` only, omits `Carol` | `Bob`'s posts visible; `Carol`'s posts absent; tab search cleared | **Covered (E2E Scenario 5)** |
-| **S7** | Submit-only keyword search | P0 | Posts with distinct titles + `%` / `_` literals | Type query (no request fired), submit via `Enter` and `Search`, clear via `Clear` | Zero requests while typing; `GET ?q=...` uses `ESCAPE E'\\'`; `Clear` reloads unfiltered | Results filtered only on submit; `Clear` restores unfiltered feed | **Covered (E2E Scenario 5 + RTL; literal wildcard E2E recommended)** |
-| **S8** | Open peer profile & `postsCount` | P0 | `Alice` (unenrolled in X) views `Bob` (enrolled in X with general + X posts) | Search `Bob` in `Find Students`; click `Bob`'s link | `GET /profiles/:bobId` `200` (`postsCount` = general only); `GET ?feed=author` `200` | Peer profile shows `Bob`'s `Posts` (`GENERAL` only), hides `Find Students` | **Covered (E2E Scenario 5); privacy diff check needed in E2E** |
-| **S9** | View subject discussions after enrollment | P0 | `Alice` enrolled in `Java Programming` (`ENROLLED`/`COMPLETED`) | Open course -> click `Course Discussions` -> create `SUBJECT` post | `GET/POST /api/social/posts` `subject` `200`/`201` | Redirected to `/student/subjects/:id/discussions`; subject post appears | **Backend/RTL Verified; Missing Real-Browser E2E** |
-| **S10** | Comments & 1-level replies | P0 | Post exists on `/student/posts/:id` | Submit top-level comment; click `Reply`; post level-1 reply; verify replies have no `Reply` button | `POST .../comments` `201`; `POST .../replies` `201`; reply-to-reply rejected `400`/`23514` | Level-1 reply indented cleanly under parent; no nested reply button | **Backend/RTL Verified; Missing Real-Browser E2E** |
-| **S11** | Like & unlike posts (persistence) | P0 | Active post exists | Like on feed -> open detail -> reload -> unlike -> back to feed | `PUT/DELETE .../like` `200`; `discussion_post_likes` row created/deleted | `Liked 1` (`aria-pressed="true"`) persists across reload; `Like 0` synced back on feed | **Covered (E2E Scenario 4)** |
-| **S12** | Edit & delete own content only | P1 | `Alice` owns post & comment; `Bob` views them | `Alice` edits & deletes own post/comment; `Bob` checks UI & direct `PATCH`/`DELETE` | `Alice` `200`; `Bob` `403 You can only modify your own content` | Author sees `Edit`/`Delete`; non-author never sees mutation controls | **Partially Covered (Profile post delete in E2E; comment edit/delete missing E2E)** |
-| **S13** | Read archived subject when enrolled | P0 | Subject X archived AFTER `Alice` enrolled & posted | `Alice` opens `/student/subjects/:id/discussions` and post detail | `GET` `200` (`isArchived: true`); `POST`/`PATCH`/`DELETE`/`PUT like` return `409` | `"Archived Subject (Read-only)"` banner shown; composer, edit/delete, reply, and `Like` disabled | **Backend/RTL Verified; Missing Real-Browser E2E** |
-| **S14** | Unenrolled denied subject discussions | P0 | `Bob` NOT enrolled in Subject X | Direct navigate `/student/subjects/:xId/discussions` & API `GET/POST/DELETE` | `403 Active enrollment in this subject is required` (even if post deleted/hidden) | Renders `"Enrollment required"` CTA (`View Course`); zero posts/counts leaked | **Backend/RTL Verified; Missing Real-Browser E2E** |
-| **S15** | Blocked student denied social access | P0 | Admin blocks `Bob` with active session | `Bob` attempts `/student/community` or `POST /api/social/*` | `403` (`requireAuth` clears cookie), subsequent request `401` | Redirected to Login screen cleanly | **Backend Verified; Missing Social-Specific Browser E2E** |
+**Last Reconciled:** 2026-12-22 (`main` @ `826b046`)  
+**Coverage Classifications Used Below:**
+- **Verified in Playwright** — Exercised end-to-end in `learnx-mfe/e2e/learnx-e2e.spec.js` (note: pre-Phase 7 runs require fresh re-run in Phase 8).
+- **Verified in backend integration tests only** — Verified against real PostgreSQL `learnx_test` in `learnx-api/tests/`.
+- **Verified in frontend unit/component tests only** — Verified in JSDOM Vitest/RTL (`learnx-mfe/**/*.test.{js,jsx}`).
+- **Not tested** — No automated test covers this requirement yet.
 
 ---
 
-## 2. Admin Workflows (`A1`–`A7` + Blocked Phase 7 Moderation `A8`–`A10`)
+## 1. Phase-by-Phase E2E Coverage Mapping
 
-| ID | Scenario | Priority | Preconditions & Test Data | Steps | Backend Assertions | Frontend Assertions | Current Status |
-|---|---|---|---|---|---|---|---|
-| **A1** | Admin signs in | P0 | `admin` (`ADMIN`) | Open `/admin` -> enter credentials | `POST /api/auth/login` `200` (`role: 'ADMIN'`) | Admin Shell loads via Host `:5001` remote | **Covered (E2E Scenario 3)** |
-| **A2** | Admin manages LMS curriculum & analytics | P0 | Admin logged in | Create/edit Subject, Topic, Question, Resource; view `/admin/reports` | `201`/`200` across `/api/*` | UI updates cleanly cleanly | **Covered (E2E Scenario 3)** |
-| **A3** | Admin archives subject | P0 | Subject X has discussion posts | Attempt `Delete` (`409` fallback) -> confirm `Archive Subject` | `DELETE` `409`; `PATCH /api/admin/subjects/:id/archive` `200` (`isArchived: true`) | Archived badge displayed; subject removed from public Host catalog | **Backend/RTL Verified (`SubjectsArchivalPage.test.jsx`); Missing E2E** |
-| **A4** | Admin unarchives subject | P1 | Archived Subject X | Click `Unarchive` on `/admin/subjects` | `PATCH /archive` `{ archived: false }` `200` | Restored badge & public catalog visibility | **Backend/RTL Verified; Missing E2E** |
-| **A5** | Admin blocks student | P0 | Active student `Alice` signed in | Click `Block Student` on `/admin/students/:id` | `PATCH /api/admin/students/:id/block` `200` (`token_version` bumped) | `Blocked` badge shown; `Alice`'s session invalidated | **Covered (E2E Scenario 3)** |
-| **A6** | Admin unblocks student | P1 | Blocked `Alice` | Click `Unblock Student` -> `Alice` signs back in | `PATCH .../unblock` `200`; login `200` | `Block Student` button restored; login succeeds | **Covered (E2E Scenario 3)** |
-| **A7** | Admin denied student social APIs | P0 | Admin logged in | Admin requests `/api/social/*` or navigates `/student/community` | All `/api/social/*` return `403` | `/student/*` shows `RoleAccessDenied` cleanly | **Backend/RTL Verified (LMS admin-to-student tested; `/api/social/*` E2E recommended)** |
-| **A8–A10** *(Blocked)* | Review report, Hide/Restore/Remove, View audit history, Subject purge | P0 | **Requires Phase 7 (`0010`, moderation module, Admin `ModerationQueuePage`)** | Student reports -> Moderator filters queue -> `Hide` -> check student feeds -> `Restore` -> `Remove` -> inspect `/audit-logs` | `201`, `200`, `409` on restore from `REMOVED`, `42501` audit immutability | Admin queue updates; student feed/detail excludes hidden/removed content | **NOT IMPLEMENTED (Blocked on Phase 7)** |
+### Social Phase 2: Profiles & Follows
+| Capability | Current Verification Status | Target E2E Stage |
+|---|---|---|
+| Profile retrieval (`/me`, `/:studentId`) | **Verified in Playwright** (own & peer profile opened; backend/RTL also verify counts) | Phase 8.2 |
+| Profile editing (`name`, `bio`, immutable `username`) | **Verified in backend integration + frontend RTL only** (`social.phase2`, `StudentProfilePage.test.jsx`) | Phase 8.2 |
+| Student discovery (`/search` + pagination) | **Verified in Playwright** (search user + open link; cursor pagination in RTL/API) | Phase 8.2 |
+| Follow & unfollow | **Verified in Playwright** (follow verified; unfollow + cache invalidation verified in RTL/API only) | Phase 8.2 |
+| Followers & following lists (`/followers`, `/following`) | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| Profile counts (`followersCount`, `followingCount`, `postsCount`) | **Partially Verified in Playwright** (`postsCount` checked on delete; viewer-scoped counts verified in API/RTL only) | Phase 8.2 / 8.4 |
+
+### Social Phase 3: Discussions & Subject Archival
+| Capability | Current Verification Status | Target E2E Stage |
+|---|---|---|
+| General posts (create, edit, soft-delete) | **Verified in Playwright** (create & delete; edit verified in API/RTL only) | Phase 8.2 |
+| Subject discussions (`/subjects/:id/discussions`) | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| Subject archival (`PATCH /admin/subjects/:id/archive` & `409` delete) | **Verified in backend integration + frontend RTL only** (`SubjectsArchivalPage.test.jsx`) | Phase 8.2 / 8.4 |
+| Archived discussion read access (`200`) | **Verified in backend integration + frontend RTL only** | Phase 8.4 |
+| Archived discussion write restrictions (`409`) | **Verified in backend integration + frontend RTL only** | Phase 8.4 |
+| Enrollment privacy (`403` before `404`/`409`) | **Verified in backend integration + frontend RTL only** | Phase 8.4 |
+
+### Social Phase 4: Comments & 1-Level Replies (Placeholder-Free)
+| Capability | Current Verification Status | Target E2E Stage |
+|---|---|---|
+| Comment creation | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| 1-level reply creation (no reply-to-reply) | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| Comment & reply editing | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| Comment & reply deletion | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| Parent deletion hiding entire reply thread (no placeholders) | **Verified in backend integration + frontend RTL only** | Phase 8.2 / 8.4 |
+| Comment cursor pagination & ascending order | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+
+### Social Phase 5: Post Likes
+| Capability | Current Verification Status | Target E2E Stage |
+|---|---|---|
+| Like & unlike on Community & PostDetail | **Verified in Playwright** | Phase 8.2 |
+| Like persistence across browser reload | **Verified in Playwright** | Phase 8.2 |
+| Like count consistency & blocked/hidden 404 | **Verified in Playwright (counts)**; hidden-post 404 verified in API only | Phase 8.2 / 8.4 |
+
+### Social Phase 6: Feeds, Search & Pagination
+| Capability | Current Verification Status | Target E2E Stage |
+|---|---|---|
+| General feed & Following feed | **Verified in Playwright** (tabs & following isolation; unfollow invalidation in API/RTL only) | Phase 8.2 |
+| Subject feed & Author feed | **Verified in Playwright (Author profile)**; Subject feed in API/RTL only | Phase 8.2 |
+| Submit-only search + Clear | **Verified in Playwright**; literal wildcard `%`/`_` escape in API only | Phase 8.2 / 8.4 |
+| Multi-page cursor pagination (`Load more`) | **Verified in backend integration + frontend RTL only** | Phase 8.2 |
+| SQL visibility filtering & viewer-scoped `postsCount` | **Verified in backend integration only** | Phase 8.4 |
+
+### Social Phase 7: Moderation, Authorization & Audit Integrity
+| Capability | Current Verification Status | Target E2E Stage |
+|---|---|---|
+| Student report submission (`POST /api/social/reports`) | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Duplicate open report blocking (`409`) | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Designated moderator authorization (`can_moderate_social = TRUE`) | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Ordinary `ADMIN` moderation denial (`403` + hidden nav/route denial) | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Moderator report queue & filters/pagination | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Report transitions (`PENDING -> UNDER_REVIEW -> DISMISSED / RESOLVED_ACTION_TAKEN`) | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Hide content & Restore content | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Permanent removal (`REMOVED`) & comment thread cascade | **Verified in backend integration + frontend RTL only** | Phase 8.3 |
+| Terminal `REMOVED` state (no restore control, `409` API/DB) | **Verified in backend integration + frontend RTL only** | Phase 8.3 / 8.4 |
+| Audit-log read-only persistence & DB immutability | **Verified in backend integration + frontend RTL only** | Phase 8.3 / 8.4 |
 
 ---
 
-## 3. Cross-Feature Workflows (`X1`–`X8`)
+## 2. Formal Phase 8 Acceptance Scenarios
 
-| ID | Scenario | Priority | Preconditions & Test Data | Steps | Backend Assertions | Frontend Assertions | Current Status |
-|---|---|---|---|---|---|---|---|
-| **X1** | Followed student's new post -> Following feed | P0 | `Alice` follows `Bob` | `Bob` publishes post -> `Alice` opens `Following` tab | `GET ?feed=following` includes `Bob`'s post (`likesCount: 0`, `likedByMe: false`) | `Bob`'s post appears immediately in `Following` | **Covered (E2E Scenario 5)** |
-| **X2** | Unfollowing invalidates cached Following feed | P0 | `Alice` loaded `Following` tab seeing `Bob`'s posts | `Alice` unfollows `Bob` from `Bob`'s profile / `Find Students` / `Connections` -> returns to `Community -> Following` | `DELETE /follows/:bobId` `200`; subsequent `GET ?feed=following` excludes `Bob` | `invalidateFollowingFeeds()` triggers clean refetch; `Bob`'s posts disappear | **Implemented (`socialSlice`); Missing Real-Browser E2E** |
-| **X3** | Deleted parent comment keeps reply hierarchy | P0 | Parent comment `C1` has level-1 reply `R1` | Author deletes `C1` -> reload `/student/posts/:postId` | `C1` returns `{ isDeleted: true, body: "[deleted]", author: null, canReply: false, replies: [R1] }` | `[deleted]` placeholder shown with `R1` intact beneath; no reply button on `C1` | **Backend/RTL Verified; Missing Real-Browser E2E** |
-| **X4** | Likes & comments stay consistent across routes | P0 | Post in Community & Profile & PostDetail | Like on Community -> open Profile `Your Posts` & PostDetail -> reload -> unlike | `likesCount` / `likedByMe` / `commentsCount` match PostgreSQL on reload | Redux `applyPostLikeState` & `adjustPostCommentsCount` stay synchronized | **Partially Covered (Community <-> Detail in E2E; Profile sync in RTL)** |
-| **X5** | Search + keyset pagination together | P0 | 25+ posts containing search keyword | Submit search (`limit=20`) -> click `Load more` -> verify Page 2 keeps `?q=` & cursor | `GET ?feed=general&q=...&cursor=...` `200`, zero duplicates, exact `hasNextPage` | `FeedPagination` passes active `q` + `nextCursor`; items appended cleanly | **Backend/RTL Verified; Missing Real-Browser Multi-Page E2E** |
-| **X6** | Profile `postsCount` respects viewer enrollment | P0 | `Bob` has 1 general + 1 `Subject X` post; `Alice` unenrolled, `Carol` enrolled | `Alice` visits `/student/profile/:bobId` vs `Carol` visiting `/student/profile/:bobId` | `Alice` gets `postsCount: 1` & 1 post; `Carol` gets `postsCount: 2` & 2 posts | Zero UI count discrepancy hinting hidden subject posts | **Backend Verified; Missing Peer-Privacy Browser E2E** |
-| **X7** | Session switch clears Redux social cache | P0 | `Alice` cached feeds & `me` profile (`postsCount: 2`), logs out -> `Bob` logs in | `Alice` logs out -> `Bob` logs in in same browser context | `Bob`'s `/api/auth/me` & `/api/social/*` `200` with `Bob`'s own cookie | `resetSocialData()` wipes `feedsByKey`, `profilesByKey`, `commentsByPostId`, `activePost` | **RTL Verified (`PostFeeds.test.jsx`); Missing Browser E2E** |
-| **X8** | Archived subject consistent across feeds, search, profile, likes, comments | P0 | Enrolled `Alice` vs unenrolled `Bob` on archived Subject X | Check `/subjects/:xId/discussions`, `Following`, `Author` profile, `?q=`, and mutations | Enrolled gets `200` read (`isArchived: true`) & `409` on create/edit/delete/reply/like; unenrolled gets `403`/omission | Read-only banners rendered; mutation buttons hidden or disabled | **Backend/RTL Verified; Missing Real-Browser E2E** |
+Every scenario below defines the authoritative browser E2E acceptance criteria for Phases `8.1`–`8.4`.
+
+### A. Student & Social Workflows (`S1`–`S14`)
+
+| ID | Priority | Scenario | Preconditions | User Actions | Expected API Behavior | Expected DB State | Expected Browser Behavior | Current Verification Status |
+|---|---|---|---|---|---|---|---|---|
+| **S1** | P0 | Profile view, edit, student search & connections | `Alice`, `Bob` registered `STUDENT`s | `Alice` edits `name`/`bio` on `/student/profile`, searches `Bob`, opens `Bob`, follows, visits `/followers` & `/following`, unfollows | `PATCH /profiles/me` `200`; `GET /profiles/search` `200`; `POST/DELETE /follows/:id` `200`; `GET /followers`, `/following` `200` | `users.name`/`bio` updated (`username` unchanged); `student_follows` row inserted then removed | Bio & name persist across reload; Follow toggles cleanly; viewer `followingCount` stays independent of target's count | Profile edit, Follow lists & Unfollow: **API/RTL only**; Search/Follow: **Playwright** |
+| **S2** | P0 | General post create, edit & delete | `Alice` authenticated | Create post on `/student/community`, edit title/body, verify card, delete via inline confirm | `POST /posts` `201`; `PATCH /posts/:id` `200`; `DELETE /posts/:id` `200` | `discussion_posts` updated, then `deleted_at`/`deleted_by` set | Card renders edits with `Edited` label, disappears on delete, `Your Posts` count decrements | Create/Delete: **Playwright**; Edit: **API/RTL only** |
+| **S3** | P0 | Subject discussions (enroll -> post -> read) | `Alice` enrolled in Subject X; `Bob` NOT enrolled | `Alice` opens Subject X -> `Course Discussions` -> creates `SUBJECT` post | `GET /posts?feed=subject` `200`; `POST /posts` `201` (`scope: 'SUBJECT'`) | `discussion_posts` row with `scope='SUBJECT'`, `subject_id` set | Subject card & badge render under `/student/subjects/:id/discussions` | **API/RTL only** |
+| **S4** | P0 | Comments & 1-level replies lifecycle | Active post exists | `Alice` posts comment `C1`; `Bob` replies `R1` under `C1`; `Bob` edits `R1`; `Alice` creates & deletes `C2` | `POST .../comments` `201`; `POST .../replies` `201`; `PATCH .../comments/:id` `200`; `DELETE .../comments/:id` `200` | `discussion_comments` rows created with `parent_comment_id` depth `<= 1`; `C2` soft-deleted | `R1` indented under `C1` with no `Reply` button on `R1`; edit persists on reload | **API/RTL only** |
+| **S5** | P0 | Parent comment deletion hides entire thread | Parent `C1` has active reply `R1` | `Alice` deletes parent comment `C1` -> reloads `/student/posts/:id` | `DELETE /comments/:c1` `200`; subsequent `GET .../comments` `200` (`items: []`); `GET /posts/:id` shows decremented `commentsCount` | `soft_delete_discussion_comment_thread` sets `deleted_at`/`deleted_by` on `C1` AND `R1`; original `body` preserved | Both `C1` and `R1` disappear cleanly; zero placeholder text rendered | **API/RTL only** |
+| **S6** | P0 | Post like persistence across routes & reload | Active post exists | Like on Community -> open PostDetail -> reload -> unlike -> back to Community | `PUT/DELETE /posts/:id/like` `200` | `discussion_post_likes` row created then deleted | `Liked 1` (`aria-pressed="true"`) persists across reload; `Like 0` synced back on feed | **Playwright** |
+| **S7** | P0 | Following feed isolation & unfollow invalidation | `Alice` follows `Bob`, not `Carol`; `Bob` posts | Open Following tab -> confirm `Bob` visible -> unfollow `Bob` -> return to Following tab | `GET ?feed=following` `200`; `DELETE /follows/:bob` `200`; refreshed `GET ?feed=following` omits `Bob` | `student_follows` edge deleted | `Bob`'s posts appear while followed, then disappear cleanly after unfollow cache invalidation | Follow tab: **Playwright**; Unfollow invalidation: **API/RTL only** |
+| **S8** | P0 | Submit-only search & multi-page keyset pagination | 22+ seeded posts with distinct keyword subset | Type search (zero network call), submit via button/Enter, load page 2 (`Load more`), click `Clear` | Zero fetches on input change; `GET ?q=...` & `?cursor=...` return `200` with unique items | Keyset index scan on `discussion_posts` | Second page appends without duplicates; `Clear` restores unfiltered feed | Search/Clear: **Playwright**; Multi-page `Load more` browser flow: **RTL/API only** |
+| **S9** | P1 | Own vs peer profile posts & hidden subject isolation | `Bob` has 1 `GENERAL` + 1 `SUBJECT X` post; `Alice` unenrolled in X | `Alice` visits `Bob`'s profile (`/student/profile/:bobId`) | `GET /profiles/:bobId` (`postsCount: 1`); `GET ?feed=author` returns general post only | SQL `viewer_enrollments` CTE excludes `SUBJECT X` | `Bob`'s profile shows `1 Post` and hides `Find Students`; zero hint of Subject X post | Own/peer display: **Playwright**; Enrollee vs non-enrollee privacy diff: **API only** |
+| **S10** | P0 | Unenrolled access denial (`403`) on discussions & reports | `Bob` NOT enrolled in Subject X | Direct navigate `/student/subjects/:xId/discussions`, direct post URL, & `POST /api/social/reports` for hidden/active subject post ID | `GET /posts?feed=subject`, `GET /posts/:id`, `PUT .../like`, `POST /reports` all return `403` before `404` | Zero unauthorized reads or report rows created | Renders `Enrollment required` CTA; never discloses post existence or deletion state | **API/RTL only** |
+| **S11** | P0 | Archived subject discussions read-only & reportable | Subject X has `P1`/`C1`, then Admin archives Subject X | Enrolled `Alice` opens `/subjects/:id/discussions` and `/posts/:p1`, attempts write vs submits report | `GET` `200` (`isArchived: true`); post/comment/like `409` or controls disabled; `POST /api/social/reports` `201` | Historical posts/comments preserved intact; `content_reports` row created | `"Archived Subject (Read-only)"` banner shown; composer, edit, delete, reply, like disabled; `Report` action still enabled | **API/RTL only** |
+| **S12** | P0 | Student content reporting (`POST` & `COMMENT`) & self-report exclusion | `Alice` & `Bob` enrolled/active; `Alice` authored `P1`, `Bob` authored `C1` | `Bob` opens `ReportDialog` on `P1` (`HARASSMENT` + details), cancels once, submits once, retries duplicate; `Alice` checks `P1` buttons | `POST /api/social/reports` `201` (`PENDING`), duplicate `409`; `POST /api/social/reports` self-report `400` | 1 `content_reports` row (`PENDING`); target stays `moderation_status='ACTIVE'` | `Report` button absent on own content; dialog shows confirmation; `P1` stays visible in feed; duplicate returns clean `409` message | **API/RTL only** |
+| **S13** | P0 | Session switch & logout cache isolation | `Alice` caches feeds & `me` profile, signs out, `Bob` signs in | `Alice` logs out -> `Bob` logs in in same browser context | `POST /logout` `204`; `Bob` `/api/auth/me` `200` | `Alice` `token_version` bumped | `resetSocialData()` clears `Alice`'s cached feeds, profile counts, and active post | **RTL only (`PostFeeds.test.jsx`)** |
+| **S14** | P0 | Blocked student denied LMS, social & reporting | Active `Bob` blocked by Admin | `Bob` refreshes `/student/community` or attempts `/api/social/reports` | `requireAuth` returns `403`, clears cookie; follow-up `401` | `users.blocked = TRUE`, `token_version` bumped | Redirected cleanly to Login screen; zero social/report access | LMS block: **Playwright**; Social/Report denial: **API only** |
+
+---
+
+### B. Admin, Moderation, Authorization & Audit Workflows (`A1`–`A9`)
+
+| ID | Priority | Scenario | Preconditions | User Actions | Expected API Behavior | Expected DB State | Expected Browser Behavior | Current Verification Status |
+|---|---|---|---|---|---|---|---|---|
+| **A1** | P0 | Admin LMS oversight & curriculum CRUD | Seeded ordinary `admin` (`canModerateSocial: false`) | Admin manages Subject, Topic, Question, Resource, blocks/unblocks Student, checks `/admin/reports` | `/api/subjects`, `/topics`, `/questions`, `/resources`, `/admin/students`, `/admin/reports` `200`/`201` | PostgreSQL curriculum & `blocked` state persisted | Admin workspace renders via `:5001` remote; live student block verified | **Playwright** |
+| **A2** | P0 | Subject archival retires subject (`409` delete -> Archive -> Unarchive) | Subject X has discussion history | Admin attempts `Delete` (`409`), clicks `Archive`, verifies Host catalog hides X, clicks `Unarchive` | `DELETE /subjects/:id` `409`; `PATCH /admin/subjects/:id/archive` `200` | `subjects.is_archived` & `archived_at` toggled; `discussion_posts` untouched | Conflict banner & Archive confirmation modal work; archived badge toggles cleanly | **API/RTL only (`SubjectsArchivalPage.test.jsx`)** |
+| **A3** | P0 | Ordinary `ADMIN` denied social moderation UI & APIs | Ordinary `admin` (`canModerateSocial: false`) | `admin` views Admin sidebar, visits `/admin/moderation`, probes `/api/admin/moderation/reports` | `/api/auth/me` `canModerateSocial: false`; `/api/admin/moderation/*` `403` | `users.can_moderate_social = FALSE` | `Moderation` nav link hidden; `/admin/moderation` shows `Designated Social Moderator permissions required`; zero moderation fetches fired | **API/RTL only** |
+| **A4** | P0 | Designated moderator denied student social routes (`403`) | Designated moderator `mod_admin` (`canModerateSocial: true`) | `mod_admin` visits `/student/community` or calls `/api/social/*` | `/api/social/*` and `/api/social/reports` all return `403` | Single moderator row (`role='ADMIN'`, `can_moderate_social=TRUE`) | `/student/*` renders `RoleAccessDenied` cleanly | **API only** |
+| **A5** | P0 | Designated moderator queue filtering & detail inspection | `mod_admin` signed in; open post & comment reports exist | Open `/admin/moderation`, filter by `status`/`targetType`/`reason`/dates, `Load more`, click `Inspect Report` | `GET /admin/moderation/reports` `200` (`countsByStatus`); `GET /reports/:id` `200` | Queries read `content_reports` + `moderation_audit_logs` without mutating state | `Moderation` nav visible; counts accurate; modal renders report, target body/subject/author, and audit history | **API/RTL only** |
+| **A6** | P0 | Report lifecycle transitions (`PENDING -> UNDER_REVIEW -> RESOLVED_ACTION_TAKEN` & `DISMISSED`) + optimistic concurrency | Open reports `R1` (`POST`) & `R2` (`COMMENT`) | `R1`: `Mark Under Review` -> `Resolve with Action` (`HIDE_CONTENT`); `R2`: `Dismiss Report` with note; verify closed state | `PATCH /reports/:id` `200` with `expectedReportStatus`; duplicate stale action `409` | `content_reports.status` updated; 1 audit row per transition in same tx | Queue counts & modal update accurately; closed report removes transition controls | **API/RTL only** |
+| **A7** | P0 | Direct Hide & Restore visibility propagation across MFE | `Bob` follows `Alice`; `P1` active & liked | `mod_admin` runs `HIDE_CONTENT` on `P1` -> `Bob` checks General, Following, Profile (`postsCount`), direct `/posts/:p1` -> `mod_admin` runs `RESTORE_CONTENT` -> `Bob` verifies restored | `PATCH /moderation/posts/:p1` `200`; `GET` feed/profile omits `P1`; `GET/PUT/DELETE .../posts/:p1*` returns `404`; direct moderation leaves open report `R1` unchanged | `moderation_status` `'HIDDEN'` then `'ACTIVE'`; 2 audit rows; open `content_reports` stays open (`PENDING`/`UNDER_REVIEW`) | Notice explicitly states open reports remain open; `P1` vanishes everywhere in Student MFE then reappears after Restore | **API/RTL only** |
+| **A8** | P0 | Permanent comment removal cascades to replies & is terminal | Comment `C1` has active reply `R1` | `mod_admin` runs `REMOVE_CONTENT` on `C1` with confirmation dialog -> Student reloads post -> Moderator re-inspects report | `PATCH /moderation/comments/:c1` `200`; subsequent `RESTORE_CONTENT` `409`; Student `GET .../comments` excludes `C1` & `R1` | `C1` & `R1` both `moderation_status='REMOVED'`; `deleted_at` stays `NULL`; original `body` preserved in DB | Destructive confirmation required; `Restore` & `Hide` buttons absent after `REMOVED`; Student sees neither comment, reply, nor placeholder | **API/RTL only** |
+| **A9** | P0 | Append-only Audit Logs viewer & PostgreSQL immutability | Moderation actions completed during run | Open `Audit Logs` tab, filter by `targetType`/`action`/date, paginate; run DB immutability probe (`UPDATE`/`DELETE`/`TRUNCATE` on `moderation_audit_logs`) | `GET /admin/moderation/audit-logs` `200`; DB direct `UPDATE`/`DELETE`/`TRUNCATE` rejected with `42501` | All new audit entries remain intact without FK loss or tampering | Read-only audit cards display snapshots, reasons, moderator, transitions; zero edit/delete controls exist | **API/RTL/DB only** |
+
+---
+
+### C. Privacy & GraphQL Isolation (`G1`)
+
+| ID | Priority | Scenario | Preconditions | Verification | Expected Result | Current Verification Status |
+|---|---|---|---|---|---|---|
+| **G1** | P0 | GraphQL `studentWorkspace` excludes social & moderation fields and pre-submission quiz answers | Student enrolled in active course with moderated discussions | Intercept `POST /api/graphql` in browser + query prohibited social/moderation fields | `correctAnswer`/`explanation` absent; GraphQL schema rejects moderation/social probes with `GRAPHQL_VALIDATION_FAILED` (`400`) | Pre-submission answer check: **Playwright**; Moderation isolation probe: **API only** |

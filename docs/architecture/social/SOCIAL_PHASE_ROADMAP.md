@@ -10,7 +10,7 @@ flowchart LR
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
   P7["Social Phase 7<br/>Moderation<br/>(Complete - P7.1, P7.2 & P7.3)"]
-  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Ready for Execution)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.0 Reconciled - Ready for P8.1)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
@@ -50,7 +50,7 @@ flowchart LR
 ## Social Phase 4: Comments & 1-Level Replies — **COMPLETE**
 - **Dependencies:** Social Phase 3.
 - **Database Changes:** Migration `0008_social_comments_and_replies.sql` (`discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, `trg_discussion_comments_set_updated_at`, indexes).
-- **Backend Changes:** Comment/reply endpoints (`GET/POST /posts/:postId/comments`, `POST /comments/:commentId/replies`, `PATCH/DELETE /comments/:commentId`), 2-query batched replies, microsecond-exact `{ createdAt, id }` ascending pagination, deleted-parent `[deleted]` placeholder handling, concurrency-safe locking (`subjects -> discussion_posts -> discussion_comments`), enrollment & archive checks.
+- **Backend Changes:** Comment/reply endpoints (`GET/POST /posts/:postId/comments`, `POST /comments/:commentId/replies`, `PATCH/DELETE /comments/:commentId`), 2-query batched replies, microsecond-exact `{ createdAt, id }` ascending pagination, original deleted-parent placeholder handling (later superseded in Phase 7 by placeholder-free thread hiding), concurrency-safe locking (`subjects -> discussion_posts -> discussion_comments`), enrollment & archive checks.
 - **Frontend Changes:** `CommentSection.jsx`, `CommentItem.jsx`, `ReplyList.jsx`, `EditableCommentBody.jsx` on `PostDetailPage.jsx`, optimistic edit/delete rollback in `socialSlice.js`.
 - **Test Requirements:** `social.phase4-comments-replies.test.js` + RTL `PostDetailPage.test.jsx` + LMS regression.
 - **Acceptance Criteria:** Top-level comments & 1-level replies work; reply-to-reply fails at both API (`400`) and DB trigger level (`23514`); archived subjects reject mutations (`409`).
@@ -90,9 +90,12 @@ flowchart LR
 
 ---
 
-## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PREFLIGHT COMPLETE (BLOCKED ON PHASE 7)**
+## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PHASE 8.0 COMPLETE (PHASES 8.1–8.4 PENDING)**
 - **Dependencies:** Social Phases 2–7.
-- **Preflight Artifacts:** [`SOCIAL_PHASE8_PREFLIGHT_REPORT.md`](./SOCIAL_PHASE8_PREFLIGHT_REPORT.md), [`SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md`](./SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md), [`SOCIAL_PHASE8_GAP_REGISTER.md`](./SOCIAL_PHASE8_GAP_REGISTER.md), [`SOCIAL_PHASE8_EXECUTION_PLAN.md`](./SOCIAL_PHASE8_EXECUTION_PLAN.md).
-- **Scope:** End-to-end verification across Host, Student, Admin MFEs, Express API, and PostgreSQL (`0001`–`0010`), query plan (`EXPLAIN ANALYZE`) validation, documentation alignment (`API_DOCUMENTATION.md`, `ARCHITECTURE.md`, `TESTING.md`), and production builds.
-- **Test Requirements:** Full backend Vitest, full frontend Vitest, all 3 Vite builds, existing LMS Playwright E2E + expanded social E2E acceptance suite covering `S1`–`S15`, `A1`–`A10`, `X1`–`X8`.
-- **Acceptance Criteria:** Zero regressions in LMS workflows, zero `CRITICAL`/`HIGH` gaps, and zero console/page/5xx errors across all student and admin E2E journeys.
+- **Stage 8.0 Reconciliation Artifacts (Complete):** [`SOCIAL_PHASE8_PREFLIGHT_REPORT.md`](./SOCIAL_PHASE8_PREFLIGHT_REPORT.md), [`SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md`](./SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md), [`SOCIAL_PHASE8_GAP_REGISTER.md`](./SOCIAL_PHASE8_GAP_REGISTER.md), [`SOCIAL_PHASE8_EXECUTION_PLAN.md`](./SOCIAL_PHASE8_EXECUTION_PLAN.md).
+- **Planned Execution Stages:**
+  - **Phase 8.1:** Isolated `learnx_test` designated moderator setup in `global-setup.mjs`, audit-log baseline helpers, and fresh baseline E2E verification.
+  - **Phase 8.2:** Real-browser Student social workflows E2E (`S1`–`S9`, `S13`: profiles, follows, subject discussions, comments/1-level replies, placeholder-free thread delete, pagination, session isolation).
+  - **Phase 8.3:** Reporting & Moderation E2E (`S12`, `A3`, `A5`–`A9`: `ReportDialog`, designated moderator vs ordinary `ADMIN`, queue filters, report transitions, hide/restore/remove, read-only audit viewer).
+  - **Phase 8.4:** Archival, privacy, GraphQL isolation, full DB/backend/frontend/build/Playwright regression gate, and documentation closure.
+- **Acceptance Criteria:** Zero `CRITICAL`/`HIGH` gaps, 100% pass rates across backend integration, frontend unit/RTL, all 3 production builds, and full LMS + Social + Moderation Playwright E2E suites.

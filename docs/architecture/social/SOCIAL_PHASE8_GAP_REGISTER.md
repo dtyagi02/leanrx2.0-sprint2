@@ -1,33 +1,45 @@
-# LearnX — Social Development Phase 8 Gap & Dependency Register
+# LearnX — Social Development Phase 8 Gap Register
 
-**Audit Date:** 2026-12-21  
-**Baseline:** `main` @ `7cecbe4` (Migrations `0001`–`0009` applied)
-
----
-
-## 1. Phase 7 Dependency Register (Required Before Formal Phase 8 Acceptance)
-
-All items below are **Not Implemented** on `main` (designed in Phase 7.0 commit `7cecbe4` only). Any Phase 8 acceptance scenario testing moderation, reporting, audit immutability, or subject purge **cannot execute** until Phase 7 completes:
-
-| Dep ID | Phase 7 Deliverable | Blocked Phase 8 Acceptance Capability | Design Reference |
-|---|---|---|---|
-| **P7-D1** | Student reporting (`POST /api/social/reports` + `ReportDialog.jsx`) | Reporting posts, comments, and replies (including on archived subjects); duplicate `409` & self-report `400` UX | `SOCIAL_MODERATION_API_CONTRACTS.md` §1 |
-| **P7-D2** | Moderator capability (`users.can_moderate_social` + `requireModerationCapability()`) | Verifying LMS-only `ADMIN`s cannot moderate (`403`) while authorized moderators review cross-subject reports | `SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md` §1–2 |
-| **P7-D3** | Moderation status lifecycle (`ACTIVE` / `HIDDEN` / `REMOVED` + DB terminal trigger) | Hiding, restoring (mandatory reason), permanently removing content, and DB trigger `23514` validation | `SOCIAL_MODERATION_DESIGN.md` §2.B |
-| **P7-D4** | Admin moderation queue (`GET/PATCH /api/admin/moderation/*` + `ModerationQueuePage.jsx`) | Filtering by status/type/reason/date, viewing target & history, confirmation modals, `403` permission UI | `SOCIAL_MODERATION_DESIGN.md` §2.F |
-| **P7-D5** | Append-only audit trail (`moderation_audit_logs`, zero FKs, `42501` trigger) | Immutable history inspection and snapshot survival after account/subject deletion | `SOCIAL_MODERATION_DATABASE_DESIGN.md` §1 |
-| **P7-D6** | Hidden/removed visibility filters across feeds, search, `postsCount`, `commentsCount`, replies | Proving hidden/removed content never leaks via aggregate counts, `[deleted]` parent anchors, or `404`/`403` order | `SOCIAL_MODERATION_DESIGN.md` §2.E |
-| **P7-D7** | Exceptional compliance purge (`POST /api/admin/subjects/:subjectId/purge` + `chk_mod_audit_purge_counts`) | Confirming audit preservation (`discussion_post_likes` counts included) when purging an entire subject | `SOCIAL_MODERATION_API_CONTRACTS.md` §2 |
-| **P7-D8** | Moderation concurrency & rate limits (`expectedReportStatus`/`expectedModerationStatus`, `socialWriteLimiter`) | Preventing silent moderator overwrites (`409`) and verifying report spam rate limits (`429`) | `SOCIAL_MODERATION_DESIGN.md` §2.C |
+**Reconciliation Date:** 2026-12-22 (`main` @ `826b046`)
 
 ---
 
-## 2. Preflight Gap Classification Register
+## 1. Critical Security Gaps
+*None identified in current backend or frontend code.* (`0` critical gaps: SQL visibility filtering executes before `LIMIT + 1`, enrollment `403` runs before visibility/deleted `404`, `requireModerationCapability()` reads live PostgreSQL state on every request, zero GraphQL social/moderation exposure, and `0010` enforces single moderator + terminal removal + audit triggers.)
 
-| Finding ID | Severity | Component | Evidence | Expected Behavior | Actual Behavior | Impact | Recommended Remediation | Blocks P7? | Blocks P8? |
-|---|---|---|---|---|---|---|---|---|---|
-| **P8-G01** | **HIGH** | Social Moderation Feature Set | Only `0001`–`0009` exist; `discussion_posts`/`discussion_comments` have no `moderation_status`; `AdminApp.jsx` has no Moderation page; no `modules/social-moderation/` | Complete moderation reporting, queue, hide/restore/remove, immutable audit logs, and purge before final Phase 8 E2E | Only Phase 7.0 design docs exist (`7cecbe4`) | Phase 8 moderation acceptance scenarios (`A8–A10`) cannot run | Implement & verify approved Phase 7 (`0010` + backend + Admin/Student UI + tests) | No *(IS P7)* | **Yes** |
-| **P8-G02** | **MEDIUM** | Playwright E2E Suite (`learnx-mfe/e2e/learnx-e2e.spec.js`) | Existing E2E has 6 scenarios (LMS A–D, Phase 5 likes, Phase 6 tabs/search/profile) | Comprehensive E2E suite covering Phases 2–7 social journeys (peer interactions, Course Discussions, comments/1-level replies + deleted parent anchor, Admin archival -> read-only UI, blocked-user social rejection, unfollow invalidation, multi-page pagination, session-switch isolation, + moderation) | Phases 2–4 & cross-feature scenarios `S4–S5`, `S9–S10`, `S12–S15`, `A3–A4`, `A7`, `X2–X8` are verified only by API integration & RTL Vitest (not real-browser Playwright) | Cross-MFE browser integration regressions on those flows would miss E2E catch | Author `social-e2e.spec.js` (or expand `learnx-e2e.spec.js`) during formal Phase 8 execution | No | **Yes** |
-| **P8-G03** | **LOW** | `TESTING.md` (`L38`) | Line 38 still states `23 files, 129 tests` from commit `6a1a277` | `TESTING.md` matches actual test count on `main` (`23 files, 130 tests` after `6a296f6`) | Off by 1 test in documentation summary | Minor documentation drift only | Update `TESTING.md` test counts during Phase 7/8 closure | No | No |
-| **P8-G04** | **INFORMATIONAL** | `subject.repository.js` (`L146`) | `subjectRepository.list` uses `ESCAPE '\\'` instead of `ESCAPE E'\\'` | Consistent PostgreSQL `ESCAPE E'\\'` across all SQL `ILIKE` search helpers | Works cleanly on `standard_conforming_strings = on`, differs from `ESCAPE E'\\'` used in social search repos | No runtime bug on PG; minor SQL style inconsistency | Align `subject.repository.js` to `ESCAPE E'\\'` optionally during maintenance | No | No |
-| **P8-G05** | **INFORMATIONAL** | `users` Admin Capability Model (`0002`, `identity.constants.js`) | `users.role` enum has only `STUDENT | ADMIN` without `can_moderate_social` | Explicit moderator permission guard rather than assuming every LMS Admin moderates social posts | Deferred to Phase 7 migration `0010` per `SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md` | Must resolve `can_moderate_social` decision in Phase 7 kickoff | Implement `can_moderate_social` cleanly in Phase 7 (`0010`) | No *(Phase 7 prereq)* | **Yes** *(via P8-G01)* |
+---
+
+## 2. High-Priority Functional Gaps
+*None open — all Phase 7.1–7.3 features are implemented and unit/integration tested.* (Former `P8-G01` moderation implementation and `P8-G05` single-moderator schema constraint are **Resolved & Verified at API/RTL/DB level**, pending E2E execution below.)
+
+---
+
+## 3. Real-Browser E2E Coverage Gaps (Blocking Phase 8 Completion)
+
+| Gap ID | Severity | Area | Current Evidence | Missing E2E Proof | Target Stage |
+|---|---|---|---|---|---|
+| **E2E-COV-01** | **HIGH** | Phase 7 Student Reporting & Admin Moderation E2E | Backend integration (`social.phase7-2`) + RTL (`ReportDialog.test.jsx`, `ModerationQueuePage.test.jsx`) pass in isolation | Zero real-browser Playwright flows testing `Student ReportDialog -> Designated Moderator Queue -> Under Review / Hide / Restore / Remove -> Audit Logs`, duplicate `409` UX, ordinary `ADMIN` denial, and direct-hide explicit report preservation | Phase 8.3 |
+| **E2E-COV-02** | **MEDIUM** | Phase 2–4 & 6 Remaining Student Browser Journeys | Verified in backend integration & RTL Vitest | No Playwright coverage yet for profile edit (`name`/`bio`), followers/following lists, unfollow invalidating Following feed, Course Discussions (`SUBJECT` posts), 1-level comments & replies, parent deletion hiding entire thread without placeholders, multi-page `Load more`, and session-switch `resetSocialData` cache isolation | Phase 8.2 |
+| **E2E-COV-03** | **MEDIUM** | Archival, Privacy & Terminal Removal E2E Cross-Checks | Verified in backend integration & RTL (`SubjectsArchivalPage.test.jsx`) | No Playwright coverage yet for Admin subject `Delete` `409` -> `Archive` -> Student read-only + reportable discussions -> `Unarchive`, unenrolled `403` direct-URL protection, and real-browser verification after Phase 7.1–7.3 code changes | Phase 8.4 |
+
+---
+
+## 4. E2E Infrastructure Gaps (Must Resolve in Phase 8.1 Before 8.2–8.4)
+
+| Gap ID | Severity | Component | Evidence | Impact | Required Remediation | Target Stage |
+|---|---|---|---|---|---|---|
+| **E2E-INF-01** | **HIGH** | `learnx-mfe/e2e/global-setup.mjs` | Only seeds demo `admin` and `student`; `0010` defaults `can_moderate_social = FALSE` | Real-browser E2E currently has **no** authenticated moderator account able to load `/admin/moderation` without mutating dev DB | Provision one isolated E2E test moderator account (`can_moderate_social = TRUE`) in `learnx_test` inside `global-setup.mjs` using `configureSocialModerator({ ..., useTestDatabase: true })` while keeping seeded `admin` as non-moderator | Phase 8.1 |
+| **E2E-INF-02** | **MEDIUM** | Immutable Audit Isolation (`moderation_audit_logs` + `global-setup.mjs`) | `moderation_audit_logs` has zero FKs and rejects `UPDATE`/`DELETE`/`TRUNCATE` (`42501`); `global-setup.mjs` `TRUNCATE ... users, subjects CASCADE` leaves prior `moderation_audit_logs` rows intact | Repeated Playwright runs accumulate historical audit rows in `learnx_test`, breaking any naive count assertion | Use unique per-run identifiers/tokens + pre-test audit baseline capture in E2E helpers without disabling DB triggers | Phase 8.1 |
+| **E2E-INF-03** | **LOW** | Existing Phase 6 E2E Currency (`learnx-mfe/e2e/learnx-e2e.spec.js`) | `test:e2e` last passed against Phase 6 baseline (pre-Phase 7.1–7.3) | Must be re-executed after `0010`, updated `socialSlice`/`PostCard`/`EditableCommentBody`, and updated federated `AdminApp`/`StudentApp` bundles | Run `npm run build` + updated `test:e2e` cleanly after Phase 8.1 setup | Phase 8.1 / 8.4 |
+
+---
+
+## 5. Documentation Gaps & Resolved Findings
+- **Resolved in Phase 8.0:** Removed obsolete `Blocked on Phase 7`, comment placeholder criteria, subject purge criteria, and stale test counts (`23/129`, `24/138`) across all 5 Phase 8 & Roadmap documents.
+- **Note on Older Phase 7.0 Design Docs:** `SOCIAL_MODERATION_DATABASE_DESIGN.md` and `SOCIAL_MODERATION_TEST_STRATEGY.md` retain original Phase 7.0 design proposals; Phase 8 acceptance criteria strictly follow the reconciled decisions documented in `SOCIAL_PHASE8_PREFLIGHT_REPORT.md` §2 and the updated `SOCIAL_MODERATION_API_CONTRACTS.md` / `SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md` / `SOCIAL_MODERATION_DESIGN.md`.
+
+---
+
+## 6. Non-Blocking Operational Notes (Informational)
+- **OBS-01 (Production DB Privilege Boundary):** Local dev/test connects as PostgreSQL superuser `postgres`. Production deployment requires a dedicated non-superuser DB role granted strictly `SELECT, INSERT` on `moderation_audit_logs` (verified at least-privilege role level inside `social.phase7-1-moderation-db.test.js`).
+- **OBS-02 (`subject.repository.js:146`):** Uses `ESCAPE '\\'` rather than `ESCAPE E'\\'` (functions identically under `standard_conforming_strings = on`; cosmetic consistency only).
