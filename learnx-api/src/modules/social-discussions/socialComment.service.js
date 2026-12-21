@@ -329,6 +329,9 @@ export async function updateDiscussionComment({ commentId, viewerPgId, body }) {
     const updated = await socialCommentRepository.updateCommentBodyById(commentId, body, {
       executor: client,
     });
+    if (!updated) {
+      throw notFound('Comment not found');
+    }
     return toCommentResponse(updated, viewerPgId);
   });
 }

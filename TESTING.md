@@ -35,7 +35,7 @@ Playwright E2E tests register unique timestamped student accounts (`e2e_alice_<t
 ## 4. Executing Tests
 
 ```powershell
-# 1. Backend tests (26 files, 144 tests — PostgreSQL integration, security, GraphQL workspace & Social Phase 2–7.4)
+# 1. Backend tests (26 files, 146 tests — PostgreSQL integration, security, GraphQL workspace & Social Phase 2–7.4.1)
 cd learnx-api
 npm test
 

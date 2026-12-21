@@ -162,7 +162,7 @@ export async function listRepliesByParentIds(parentCommentPgIds = [], { executor
 export async function updateCommentBodyById(commentPgId, body, { executor } = {}) {
   assertUuid(commentPgId, 'commentId');
   const db = resolvePgExecutor(executor);
-  await db.query(
+  const result = await db.query(
     `
       UPDATE discussion_comments
       SET body = $2
@@ -172,6 +172,11 @@ export async function updateCommentBodyById(commentPgId, body, { executor } = {}
     `,
     [commentPgId, String(body).trim()]
   );
+
+  if (result.rowCount === 0) {
+    return null;
+  }
+
   return findCommentWithContextById(commentPgId, { executor: db });
 }
 

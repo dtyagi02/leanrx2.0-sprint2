@@ -204,6 +204,9 @@ export async function updateDiscussionPost({ postId, viewerPgId, title, body }) 
       { title, body },
       { executor: client, viewerPgId }
     );
+    if (!updated) {
+      throw notFound('Post not found');
+    }
     return toPostResponse(updated, viewerPgId);
   });
 }

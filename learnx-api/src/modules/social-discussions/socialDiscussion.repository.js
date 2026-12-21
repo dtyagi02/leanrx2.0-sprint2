@@ -276,17 +276,23 @@ export async function updatePostById(
     assignments.push(`body = $${params.length}`);
   }
 
-  if (assignments.length > 0) {
-    await db.query(
-      `
-        UPDATE discussion_posts
-        SET ${assignments.join(', ')}
-        WHERE id = $1::uuid
-          AND deleted_at IS NULL
-          AND moderation_status = 'ACTIVE'::content_moderation_status
-      `,
-      params
-    );
+  if (assignments.length === 0) {
+    return null;
+  }
+
+  const result = await db.query(
+    `
+      UPDATE discussion_posts
+      SET ${assignments.join(', ')}
+      WHERE id = $1::uuid
+        AND deleted_at IS NULL
+        AND moderation_status = 'ACTIVE'::content_moderation_status
+    `,
+    params
+  );
+
+  if (result.rowCount === 0) {
+    return null;
   }
 
   return findPostWithSubjectById(postPgId, { executor: db, viewerPgId });

@@ -1,10 +1,14 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { closePgPool, getPgPool } from '../src/config/postgres.js';
 import { configureSocialModerator } from '../src/database/scripts/assignSocialModerator.js';
 import { ENROLLMENT_STATUSES } from '../src/modules/enrollments/enrollment.constants.js';
 import { ROLES } from '../src/modules/identity/identity.constants.js';
+import { socialCommentRepository } from '../src/modules/social-discussions/socialComment.repository.js';
+import { updateDiscussionComment } from '../src/modules/social-discussions/socialComment.service.js';
+import { socialDiscussionRepository } from '../src/modules/social-discussions/socialDiscussion.repository.js';
+import { updateDiscussionPost } from '../src/modules/social-discussions/socialDiscussion.service.js';
 import { createAuthenticatedAgent } from './helpers/authTestHelper.js';
 import { clearPgUsers } from './helpers/pgIdentityTestHelper.js';
 
@@ -361,5 +365,390 @@ describe('Social Phase 7.4: Moderation Integration, Security & Regression Harden
     );
     expect(auditAfterTruncate.rows).toEqual(auditBeforeTruncate.rows);
     expect(alice.pgId).toBeTruthy();
+  });
+
+  it('rejects stale/non-active post updates at repository and service boundaries without returning old data or mutating DB rows', async () => {
+    const { agent: modAgent } = await createAuthenticatedAgent(app, {
+      username: 'h74_postupd_mod',
+      role: ROLES.ADMIN,
+    });
+    await configureSocialModerator({ username: 'h74_postupd_mod', useTestDatabase: true });
+
+    const { agent: authorAgent, user: author } = await createAuthenticatedAgent(app, {
+      username: 'h74_postupd_author',
+      role: ROLES.STUDENT,
+    });
+
+    const pool = getPgPool();
+
+    const activePost = (
+      await authorAgent.post('/api/social/posts').send({
+        scope: 'GENERAL',
+        title: 'Original Post Title',
+        body: 'Original Post Body',
+      })
+    ).body;
+
+    // 1. Updating an ACTIVE post succeeds via repository and API
+    const repoUpdated = await socialDiscussionRepository.updatePostById(
+      activePost.id,
+      { title: 'Repo Updated Title', body: 'Repo Updated Body' },
+      { viewerPgId: author.pgId }
+    );
+    expect(repoUpdated).not.toBeNull();
+    expect(repoUpdated.title).toBe('Repo Updated Title');
+    expect(repoUpdated.body).toBe('Repo Updated Body');
+
+    const apiUpdated = await authorAgent.patch(`/api/social/posts/${activePost.id}`).send({
+      title: 'API Updated Title',
+      body: 'API Updated Body',
+    });
+    expect(apiUpdated.status).toBe(200);
+    expect(apiUpdated.body.title).toBe('API Updated Title');
+    expect(apiUpdated.body.body).toBe('API Updated Body');
+
+    // Empty update yields zero affected rows -> explicit null
+    expect(
+      await socialDiscussionRepository.updatePostById(activePost.id, {}, { viewerPgId: author.pgId })
+    ).toBeNull();
+
+    // 2. Service translates a zero-row repository result (null) into 404 Not Found
+    const repoSpy = vi.spyOn(socialDiscussionRepository, 'updatePostById').mockResolvedValueOnce(null);
+    try {
+      await expect(
+        updateDiscussionPost({
+          postId: activePost.id,
+          viewerPgId: author.pgId,
+          title: 'Stale Write Attempt',
+        })
+      ).rejects.toMatchObject({ name: 'ApiError', status: 404, message: 'Post not found' });
+    } finally {
+      repoSpy.mockRestore();
+    }
+    const dbAfterSpy = (
+      await pool.query('SELECT title, body FROM discussion_posts WHERE id = $1::uuid', [activePost.id])
+    ).rows[0];
+    expect(dbAfterSpy).toEqual({ title: 'API Updated Title', body: 'API Updated Body' });
+
+    // 3. Updating a HIDDEN post returns null in repository, 404 in API, and preserves stored title/body
+    expect(
+      (
+        await modAgent.patch(`/api/admin/moderation/posts/${activePost.id}`).send({
+          action: 'HIDE_CONTENT',
+          reason: 'Hide before stale update',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      await socialDiscussionRepository.updatePostById(
+        activePost.id,
+        { title: 'Tampered Hidden', body: 'Tampered Body' },
+        { viewerPgId: author.pgId }
+      )
+    ).toBeNull();
+    expect(
+      (
+        await authorAgent
+          .patch(`/api/social/posts/${activePost.id}`)
+          .send({ title: 'API Tampered Hidden' })
+      ).status
+    ).toBe(404);
+    const dbHidden = (
+      await pool.query('SELECT title, body, moderation_status FROM discussion_posts WHERE id = $1::uuid', [
+        activePost.id,
+      ])
+    ).rows[0];
+    expect(dbHidden).toEqual({
+      title: 'API Updated Title',
+      body: 'API Updated Body',
+      moderation_status: 'HIDDEN',
+    });
+
+    // 4. Updating a REMOVED post returns null in repository, 404 in API, and preserves stored title/body
+    expect(
+      (
+        await modAgent.patch(`/api/admin/moderation/posts/${activePost.id}`).send({
+          action: 'REMOVE_CONTENT',
+          reason: 'Permanent removal before stale update',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      await socialDiscussionRepository.updatePostById(
+        activePost.id,
+        { title: 'Tampered Removed', body: 'Tampered Body' },
+        { viewerPgId: author.pgId }
+      )
+    ).toBeNull();
+    expect(
+      (
+        await authorAgent
+          .patch(`/api/social/posts/${activePost.id}`)
+          .send({ title: 'API Tampered Removed' })
+      ).status
+    ).toBe(404);
+    const dbRemoved = (
+      await pool.query('SELECT title, body, moderation_status FROM discussion_posts WHERE id = $1::uuid', [
+        activePost.id,
+      ])
+    ).rows[0];
+    expect(dbRemoved).toEqual({
+      title: 'API Updated Title',
+      body: 'API Updated Body',
+      moderation_status: 'REMOVED',
+    });
+
+    // 5. Updating a soft-deleted post returns null in repository, 404 in API, and preserves stored title/body
+    const deletedPost = (
+      await authorAgent.post('/api/social/posts').send({
+        scope: 'GENERAL',
+        title: 'Deleted Post Title',
+        body: 'Deleted Post Body',
+      })
+    ).body;
+    expect((await authorAgent.delete(`/api/social/posts/${deletedPost.id}`)).status).toBe(200);
+    expect(
+      await socialDiscussionRepository.updatePostById(
+        deletedPost.id,
+        { title: 'Tampered Deleted', body: 'Tampered Deleted Body' },
+        { viewerPgId: author.pgId }
+      )
+    ).toBeNull();
+    expect(
+      (
+        await authorAgent
+          .patch(`/api/social/posts/${deletedPost.id}`)
+          .send({ body: 'API Tampered Deleted' })
+      ).status
+    ).toBe(404);
+    const dbDeleted = (
+      await pool.query(
+        'SELECT title, body, deleted_at IS NOT NULL AS is_deleted FROM discussion_posts WHERE id = $1::uuid',
+        [deletedPost.id]
+      )
+    ).rows[0];
+    expect(dbDeleted).toEqual({
+      title: 'Deleted Post Title',
+      body: 'Deleted Post Body',
+      is_deleted: true,
+    });
+  });
+
+  it('rejects stale/non-active comment and moderated parent-thread updates without returning old data or mutating DB rows', async () => {
+    const { agent: modAgent } = await createAuthenticatedAgent(app, {
+      username: 'h74_cmtup_mod',
+      role: ROLES.ADMIN,
+    });
+    await configureSocialModerator({ username: 'h74_cmtup_mod', useTestDatabase: true });
+
+    const { agent: aliceAgent, user: alice } = await createAuthenticatedAgent(app, {
+      username: 'h74_cmtup_alice',
+      role: ROLES.STUDENT,
+    });
+    const { agent: bobAgent, user: bob } = await createAuthenticatedAgent(app, {
+      username: 'h74_cmtup_bob',
+      role: ROLES.STUDENT,
+    });
+
+    const pool = getPgPool();
+    const post = (
+      await aliceAgent.post('/api/social/posts').send({
+        scope: 'GENERAL',
+        title: 'Comment Update Hardening Post',
+        body: 'Post hosting comment update tests',
+      })
+    ).body;
+
+    // 1. Updating an ACTIVE comment succeeds via repository and API
+    const comment = (
+      await aliceAgent
+        .post(`/api/social/posts/${post.id}/comments`)
+        .send({ body: 'Original Comment' })
+    ).body;
+
+    const repoUpdated = await socialCommentRepository.updateCommentBodyById(
+      comment.id,
+      'Repo Updated Comment'
+    );
+    expect(repoUpdated).not.toBeNull();
+    expect(repoUpdated.body).toBe('Repo Updated Comment');
+
+    const apiUpdated = await aliceAgent
+      .patch(`/api/social/comments/${comment.id}`)
+      .send({ body: 'API Updated Comment' });
+    expect(apiUpdated.status).toBe(200);
+    expect(apiUpdated.body.body).toBe('API Updated Comment');
+
+    // 2. Service translates a zero-row repository result (null) into 404 Not Found
+    const repoSpy = vi.spyOn(socialCommentRepository, 'updateCommentBodyById').mockResolvedValueOnce(null);
+    try {
+      await expect(
+        updateDiscussionComment({
+          commentId: comment.id,
+          viewerPgId: alice.pgId,
+          body: 'Stale Comment Write',
+        })
+      ).rejects.toMatchObject({ name: 'ApiError', status: 404, message: 'Comment not found' });
+    } finally {
+      repoSpy.mockRestore();
+    }
+
+    // 3. HIDDEN comment: repository returns null, API returns 404, DB body unchanged
+    expect(
+      (
+        await modAgent.patch(`/api/admin/moderation/comments/${comment.id}`).send({
+          action: 'HIDE_CONTENT',
+          reason: 'Hide comment',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      await socialCommentRepository.updateCommentBodyById(comment.id, 'Tampered Hidden Comment')
+    ).toBeNull();
+    expect(
+      (await aliceAgent.patch(`/api/social/comments/${comment.id}`).send({ body: 'API Tamper' })).status
+    ).toBe(404);
+    expect(
+      (await pool.query('SELECT body FROM discussion_comments WHERE id = $1::uuid', [comment.id])).rows[0]
+        .body
+    ).toBe('API Updated Comment');
+
+    // 4. REMOVED comment: repository returns null, API returns 404, DB body unchanged
+    expect(
+      (
+        await modAgent.patch(`/api/admin/moderation/comments/${comment.id}`).send({
+          action: 'REMOVE_CONTENT',
+          reason: 'Remove comment',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      await socialCommentRepository.updateCommentBodyById(comment.id, 'Tampered Removed Comment')
+    ).toBeNull();
+    expect(
+      (await aliceAgent.patch(`/api/social/comments/${comment.id}`).send({ body: 'API Tamper' })).status
+    ).toBe(404);
+    expect(
+      (await pool.query('SELECT body FROM discussion_comments WHERE id = $1::uuid', [comment.id])).rows[0]
+        .body
+    ).toBe('API Updated Comment');
+
+    // 5. Soft-deleted comment: repository returns null, API returns 404, DB body unchanged
+    const deletedComment = (
+      await aliceAgent
+        .post(`/api/social/posts/${post.id}/comments`)
+        .send({ body: 'Deleted Comment Body' })
+    ).body;
+    expect((await aliceAgent.delete(`/api/social/comments/${deletedComment.id}`)).status).toBe(200);
+    expect(
+      await socialCommentRepository.updateCommentBodyById(deletedComment.id, 'Tampered Deleted')
+    ).toBeNull();
+    expect(
+      (
+        await aliceAgent
+          .patch(`/api/social/comments/${deletedComment.id}`)
+          .send({ body: 'API Tampered Deleted' })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await pool.query('SELECT body FROM discussion_comments WHERE id = $1::uuid', [
+          deletedComment.id,
+        ])
+      ).rows[0].body
+    ).toBe('Deleted Comment Body');
+
+    // 6. Parent thread HIDDEN / REMOVED / soft-deleted blocks updating child reply via service/API & preserves stored body
+    const parentForHide = (
+      await aliceAgent.post(`/api/social/posts/${post.id}/comments`).send({ body: 'Parent Hide' })
+    ).body;
+    const replyUnderHidden = (
+      await bobAgent
+        .post(`/api/social/comments/${parentForHide.id}/replies`)
+        .send({ body: 'Reply Under Hidden' })
+    ).body;
+    expect(
+      (
+        await modAgent.patch(`/api/admin/moderation/comments/${parentForHide.id}`).send({
+          action: 'HIDE_CONTENT',
+          reason: 'Hide parent',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await bobAgent
+          .patch(`/api/social/comments/${replyUnderHidden.id}`)
+          .send({ body: 'Bypass Parent Hide' })
+      ).status
+    ).toBe(404);
+    await expect(
+      updateDiscussionComment({
+        commentId: replyUnderHidden.id,
+        viewerPgId: bob.pgId,
+        body: 'Service Bypass Parent Hide',
+      })
+    ).rejects.toMatchObject({ name: 'ApiError', status: 404, message: 'Comment not found' });
+    expect(
+      (
+        await pool.query('SELECT body FROM discussion_comments WHERE id = $1::uuid', [
+          replyUnderHidden.id,
+        ])
+      ).rows[0].body
+    ).toBe('Reply Under Hidden');
+
+    expect(
+      (
+        await modAgent.patch(`/api/admin/moderation/comments/${parentForHide.id}`).send({
+          action: 'REMOVE_CONTENT',
+          reason: 'Remove parent',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await bobAgent
+          .patch(`/api/social/comments/${replyUnderHidden.id}`)
+          .send({ body: 'Bypass Parent Remove' })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await pool.query('SELECT body FROM discussion_comments WHERE id = $1::uuid', [
+          replyUnderHidden.id,
+        ])
+      ).rows[0].body
+    ).toBe('Reply Under Hidden');
+
+    const parentForDelete = (
+      await aliceAgent.post(`/api/social/posts/${post.id}/comments`).send({ body: 'Parent Delete' })
+    ).body;
+    const replyUnderDeleted = (
+      await bobAgent
+        .post(`/api/social/comments/${parentForDelete.id}/replies`)
+        .send({ body: 'Reply Under Deleted' })
+    ).body;
+    expect((await aliceAgent.delete(`/api/social/comments/${parentForDelete.id}`)).status).toBe(200);
+    expect(
+      (
+        await bobAgent
+          .patch(`/api/social/comments/${replyUnderDeleted.id}`)
+          .send({ body: 'Bypass Parent Delete' })
+      ).status
+    ).toBe(404);
+    await expect(
+      updateDiscussionComment({
+        commentId: replyUnderDeleted.id,
+        viewerPgId: bob.pgId,
+        body: 'Service Bypass Parent Delete',
+      })
+    ).rejects.toMatchObject({ name: 'ApiError', status: 404, message: 'Comment not found' });
+    expect(
+      (
+        await pool.query('SELECT body FROM discussion_comments WHERE id = $1::uuid', [
+          replyUnderDeleted.id,
+        ])
+      ).rows[0].body
+    ).toBe('Reply Under Deleted');
   });
 });
