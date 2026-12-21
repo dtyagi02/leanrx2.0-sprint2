@@ -519,19 +519,8 @@ describe('Social Phase 6: Personalized Feeds, Search, Pagination & Profile Posts
       expect(page2.body.items.map((p) => p.id)).toEqual(expectedOrder.slice(2, 4));
       expect(page2.body.hasNextPage).toBe(true);
 
-      // Soft-delete Page 2's boundary item AND insert a late-committing older-timestamp post
+      // Soft-delete Page 2's boundary item AND insert a newer post above Page 1
       expect((await aliceAgent.delete(`/api/social/posts/${expectedOrder[3]}`)).status).toBe(200);
-      const lateOlderRes = await pool.query(
-        `
-          INSERT INTO discussion_posts (author_id, scope, title, body, created_at)
-          VALUES ($1::uuid, 'GENERAL', 'Late Commit Older Post', 'Older timestamp committed late', '2026-12-10T10:30:00.000000Z'::timestamptz)
-          RETURNING id
-        `,
-        [alice.pgId]
-      );
-      const lateOlderId = lateOlderRes.rows[0].id;
-
-      // Also insert a newer post above Page 1 — must NOT duplicate or shift into Page 3
       await pool.query(
         `
           INSERT INTO discussion_posts (author_id, scope, title, body, created_at)
@@ -547,10 +536,124 @@ describe('Social Phase 6: Personalized Feeds, Search, Pagination & Profile Posts
       expect(page3.body.items.map((p) => p.id)).toEqual([
         expectedOrder[4],
         expectedOrder[5],
-        lateOlderId,
       ]);
       expect(page3.body.hasNextPage).toBe(false);
       expect(page3.body.nextCursor).toBeNull();
+    });
+
+    it('surfaces a late-committing uncommitted transaction with older created_at after COMMIT without duplicating or leaking newer top records', async () => {
+      const { agent: aliceAgent, user: alice } = await createAuthenticatedAgent(app, {
+        username: 'p6_late_tx_alice',
+        role: ROLES.STUDENT,
+      });
+      const { agent: bobAgent } = await createAuthenticatedAgent(app, {
+        username: 'p6_late_tx_bob',
+        role: ROLES.STUDENT,
+      });
+      expect((await bobAgent.post(`/api/social/follows/${alice.id}`)).status).toBe(200);
+
+      const pool = getPgPool();
+      const postIds = [];
+      for (let i = 0; i < 6; i += 1) {
+        const res = await aliceAgent.post('/api/social/posts').send({
+          scope: 'GENERAL',
+          title: `Ordered Post ${i}`,
+          body: `Ordered body ${i}`,
+        });
+        expect(res.status).toBe(201);
+        postIds.push(res.body.id);
+      }
+
+      // Fix strictly descending timestamps so Page 1 = [0,1], Page 2 = [2,3], Page 3 = [4,5]
+      const timestamps = [
+        '2026-12-11T16:00:00.000000Z',
+        '2026-12-11T15:00:00.000000Z',
+        '2026-12-11T14:00:00.000000Z',
+        '2026-12-11T13:00:00.000000Z',
+        '2026-12-11T12:00:00.000000Z',
+        '2026-12-11T11:00:00.000000Z',
+      ];
+      for (let i = 0; i < 6; i += 1) {
+        await pool.query(
+          'UPDATE discussion_posts SET created_at = $1::timestamptz WHERE id = $2::uuid',
+          [timestamps[i], postIds[i]]
+        );
+      }
+
+      const lateTxClient = await pool.connect();
+      let txOpen = false;
+      let lateOlderId = null;
+
+      try {
+        await lateTxClient.query('BEGIN');
+        txOpen = true;
+
+        // Strictly below Page 2's cursor boundary (13:00) and older than post[5] (11:00)
+        const lateInsert = await lateTxClient.query(
+          `
+            INSERT INTO discussion_posts (author_id, scope, title, body, created_at)
+            VALUES ($1::uuid, 'GENERAL', 'Uncommitted Older Post', 'Committed after Page 1 and Page 2', '2026-12-11T10:30:00.000000Z'::timestamptz)
+            RETURNING id
+          `,
+          [alice.pgId]
+        );
+        lateOlderId = lateInsert.rows[0].id;
+
+        // Transaction remains UNCOMMITTED while separate pool connections fetch Page 1 and Page 2
+        const page1 = await bobAgent.get('/api/social/posts?feed=following&limit=2');
+        expect(page1.status).toBe(200);
+        expect(page1.body.items.map((p) => p.id)).toEqual([postIds[0], postIds[1]]);
+        expect(page1.body.hasNextPage).toBe(true);
+        expect(page1.body.nextCursor).toBeTruthy();
+
+        // Insert a newer post above Page 1's cursor boundary on a committed connection
+        const newerRes = await pool.query(
+          `
+            INSERT INTO discussion_posts (author_id, scope, title, body, created_at)
+            VALUES ($1::uuid, 'GENERAL', 'Newer Above Boundary', 'Must not shift into Page 2 or Page 3', '2026-12-11T17:00:00.000000Z'::timestamptz)
+            RETURNING id
+          `,
+          [alice.pgId]
+        );
+        const newerTopId = newerRes.rows[0].id;
+
+        const page2 = await bobAgent.get(
+          `/api/social/posts?feed=following&limit=2&cursor=${encodeURIComponent(page1.body.nextCursor)}`
+        );
+        expect(page2.status).toBe(200);
+        expect(page2.body.items.map((p) => p.id)).toEqual([postIds[2], postIds[3]]);
+        expect(page2.body.items.map((p) => p.id)).not.toContain(lateOlderId);
+        expect(page2.body.items.map((p) => p.id)).not.toContain(newerTopId);
+        expect(page2.body.hasNextPage).toBe(true);
+        expect(page2.body.nextCursor).toBeTruthy();
+
+        // Now commit the held transaction before requesting Page 3
+        await lateTxClient.query('COMMIT');
+        txOpen = false;
+
+        const page3 = await bobAgent.get(
+          `/api/social/posts?feed=following&limit=10&cursor=${encodeURIComponent(page2.body.nextCursor)}`
+        );
+        expect(page3.status).toBe(200);
+        expect(page3.body.items.map((p) => p.id)).toEqual([postIds[4], postIds[5], lateOlderId]);
+        expect(page3.body.items.map((p) => p.id)).not.toContain(newerTopId);
+        expect(page3.body.hasNextPage).toBe(false);
+        expect(page3.body.nextCursor).toBeNull();
+
+        // Confirm zero duplicate records across all traversed pages
+        const seenIds = [
+          ...page1.body.items.map((p) => p.id),
+          ...page2.body.items.map((p) => p.id),
+          ...page3.body.items.map((p) => p.id),
+        ];
+        expect(new Set(seenIds).size).toBe(seenIds.length);
+        expect(seenIds).toEqual([...postIds, lateOlderId]);
+      } finally {
+        if (txOpen) {
+          await lateTxClient.query('ROLLBACK').catch(() => {});
+        }
+        lateTxClient.release();
+      }
     });
   });
 });
