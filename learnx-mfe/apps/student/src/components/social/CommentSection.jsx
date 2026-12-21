@@ -27,6 +27,7 @@ export function CommentSection({ post, isArchived = false }) {
   const [commentBody, setCommentBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [commentActionError, setCommentActionError] = useState('');
 
   const loadComments = useCallback(() => {
     dispatch(fetchCommentsThunk({ postId: post.id, limit: 20 }));
@@ -75,12 +76,15 @@ export function CommentSection({ post, isArchived = false }) {
   }
 
   async function handleDeleteComment(commentId, parentCommentId) {
+    setCommentActionError('');
     try {
       await dispatch(
         deleteCommentThunk({ postId: post.id, commentId, parentCommentId })
       ).unwrap();
     } catch (err) {
-      throw new Error(err?.error?.message || err?.message || 'Unable to delete comment');
+      const msg = err?.error?.message || err?.message || 'Unable to delete comment';
+      setCommentActionError(msg);
+      throw new Error(msg);
     }
   }
 
@@ -135,6 +139,11 @@ export function CommentSection({ post, isArchived = false }) {
         </EmptyState>
       ) : (
         <div className="stack">
+          {commentActionError && (
+            <p className="error-text" role="alert" style={{ margin: 0 }}>
+              {commentActionError}
+            </p>
+          )}
           {items.map((comment) => (
             <CommentItem
               key={comment.id}

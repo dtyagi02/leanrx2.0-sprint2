@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge } from '@shared/components/Badge.jsx';
 import { Card } from '@shared/components/Card.jsx';
 import { LikeButton } from './LikeButton.jsx';
+import { ReportDialog } from './ReportDialog.jsx';
 
 function formatTimestamp(value) {
   if (!value) return '';
@@ -24,10 +25,12 @@ export function PostCard({
   const [bodyDraft, setBodyDraft] = useState(post.body);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [actionError, setActionError] = useState('');
 
   const isSubjectArchived = Boolean(post.scope === 'SUBJECT' && post.subject?.isArchived);
   const canMutate = Boolean(post.isAuthor && !isSubjectArchived);
+  const canReport = Boolean(!post.isAuthor);
   const isEdited =
     Boolean(post.updatedAt && post.createdAt) &&
     new Date(post.updatedAt).getTime() - new Date(post.createdAt).getTime() > 1000;
@@ -113,14 +116,14 @@ export function PostCard({
           </small>
         </div>
 
-        {canMutate && !editing && (
+        {(canMutate || canReport) && !editing && (
           <div style={{ display: 'flex', gap: 8 }}>
-            {onEdit && (
+            {canMutate && onEdit && (
               <button type="button" className="button secondary" onClick={openEdit}>
                 Edit
               </button>
             )}
-            {onDelete && !confirmingDelete && (
+            {canMutate && onDelete && !confirmingDelete && (
               <button
                 type="button"
                 className="button secondary"
@@ -130,6 +133,15 @@ export function PostCard({
                 }}
               >
                 Delete
+              </button>
+            )}
+            {canReport && (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setReporting(true)}
+              >
+                Report
               </button>
             )}
           </div>
@@ -254,6 +266,15 @@ export function PostCard({
         <p className="error-text" role="alert" style={{ margin: 0 }}>
           {actionError}
         </p>
+      )}
+
+      {reporting && (
+        <ReportDialog
+          targetType="POST"
+          targetId={post.id}
+          targetLabel="post"
+          onClose={() => setReporting(false)}
+        />
       )}
     </Card>
   );

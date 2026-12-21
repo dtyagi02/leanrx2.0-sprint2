@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ReportDialog } from './ReportDialog.jsx';
 
 function formatTimestamp(value) {
   if (!value) return '';
@@ -19,7 +20,14 @@ export function EditableCommentBody({
   const [draft, setDraft] = useState(item.body);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [error, setError] = useState('');
+
+  if (item?.isDeleted) {
+    return null;
+  }
+
+  const canReport = Boolean(!item.isAuthor);
 
   const isEdited =
     Boolean(item.updatedAt && item.createdAt) &&
@@ -64,11 +72,7 @@ export function EditableCommentBody({
     <div className="stack" style={{ gap: 8 }}>
       <div className="row" style={{ alignItems: 'flex-start', borderBottom: 0, padding: 0 }}>
         <div>
-          {item.isDeleted ? (
-            <span className="muted" style={{ fontWeight: 600 }}>
-              [deleted]
-            </span>
-          ) : item.author ? (
+          {item.author ? (
             <Link
               to={`/student/profile/${item.author.id}`}
               style={{ fontWeight: 700, textDecoration: 'none', color: 'inherit' }}
@@ -84,76 +88,91 @@ export function EditableCommentBody({
           <div>
             <small className="muted">
               {formatTimestamp(item.createdAt)}
-              {!item.isDeleted && isEdited ? ' · Edited' : ''}
+              {isEdited ? ' · Edited' : ''}
             </small>
           </div>
         </div>
 
-        {!item.isDeleted && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {extraActions}
-            {canMutate && !editing && (
-              <>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {extraActions}
+          {canMutate && !editing && (
+            <>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  setDraft(item.body);
+                  setError('');
+                  setConfirmingDelete(false);
+                  setEditing(true);
+                }}
+              >
+                Edit
+              </button>
+              {!confirmingDelete && (
                 <button
                   type="button"
                   className="button secondary"
                   onClick={() => {
-                    setDraft(item.body);
                     setError('');
-                    setConfirmingDelete(false);
-                    setEditing(true);
+                    setConfirmingDelete(true);
                   }}
                 >
-                  Edit
+                  Delete
                 </button>
-                {!confirmingDelete && (
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => {
-                      setError('');
-                      setConfirmingDelete(true);
-                    }}
-                  >
-                    Delete
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
+              )}
+            </>
+          )}
+          {canReport && !editing && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setReporting(true)}
+            >
+              Report
+            </button>
+          )}
+        </div>
       </div>
 
-      {!item.isDeleted &&
-        (editing ? (
-          <form className="stack" onSubmit={handleSave} noValidate>
-            <div className="field">
-              <label htmlFor={`edit-comment-${item.id}`}>Edit comment</label>
-              <textarea
-                id={`edit-comment-${item.id}`}
-                value={draft}
-                maxLength={2000}
-                onChange={(e) => setDraft(e.target.value)}
-                disabled={saving}
-              />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="button secondary"
-                disabled={saving}
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="button" disabled={saving}>
-                {saving ? 'Saving...' : 'Save'}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</p>
-        ))}
+      {editing ? (
+        <form className="stack" onSubmit={handleSave} noValidate>
+          <div className="field">
+            <label htmlFor={`edit-comment-${item.id}`}>Edit comment</label>
+            <textarea
+              id={`edit-comment-${item.id}`}
+              value={draft}
+              maxLength={2000}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={saving}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={saving}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="button" disabled={saving}>
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</p>
+      )}
+
+      {reporting && (
+        <ReportDialog
+          targetType="COMMENT"
+          targetId={item.id}
+          targetLabel="comment"
+          onClose={() => setReporting(false)}
+        />
+      )}
 
       {confirmingDelete && (
         <div

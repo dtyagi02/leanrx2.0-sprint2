@@ -331,31 +331,27 @@ function applyOptimisticCommentEdit(items, { commentId, parentCommentId, body })
 
 function applyOptimisticCommentDelete(items, { commentId, parentCommentId }) {
   if (parentCommentId) {
-    return items
-      .map((comment) => {
-        if (comment.id !== parentCommentId) return comment;
-        const remainingReplies = (comment.replies || []).filter((reply) => reply.id !== commentId);
-        return { ...comment, replies: remainingReplies };
-      })
-      .filter((comment) => !(comment.isDeleted && (comment.replies || []).length === 0));
+    return items.map((comment) => {
+      if (comment.id !== parentCommentId) return comment;
+      return {
+        ...comment,
+        replies: (comment.replies || []).filter((reply) => reply.id !== commentId),
+      };
+    });
   }
 
-  return items
-    .map((comment) => {
-      if (comment.id !== commentId) return comment;
-      if ((comment.replies || []).length > 0) {
-        return {
-          ...comment,
-          author: null,
-          body: '[deleted]',
-          isDeleted: true,
-          isAuthor: false,
-          canReply: false,
-        };
-      }
-      return null;
-    })
-    .filter(Boolean);
+  return items.filter((comment) => comment.id !== commentId);
+}
+
+function countDeletedCommentNodes(items, { commentId, parentCommentId }) {
+  if (parentCommentId) {
+    const parent = items.find((comment) => comment.id === parentCommentId);
+    const hasReply = parent?.replies?.some((reply) => reply.id === commentId);
+    return hasReply ? 1 : 0;
+  }
+  const target = items.find((comment) => comment.id === commentId);
+  if (!target) return 0;
+  return 1 + (target.replies?.length ?? 0);
 }
 
 const socialSlice = createSlice({
@@ -700,6 +696,10 @@ const socialSlice = createSlice({
         const { postId, commentId, parentCommentId } = action.meta.arg;
         const current = state.commentsByPostId[postId];
         if (!current) return;
+        const deletedCount = countDeletedCommentNodes(current.items, {
+          commentId,
+          parentCommentId,
+        });
         state.commentSnapshots[action.meta.requestId] = {
           postId,
           items: current.items,
@@ -709,7 +709,7 @@ const socialSlice = createSlice({
           commentId,
           parentCommentId,
         });
-        adjustPostCommentsCount(state, postId, -1);
+        adjustPostCommentsCount(state, postId, -deletedCount);
       })
       .addCase(deleteCommentThunk.fulfilled, (state, action) => {
         delete state.commentSnapshots[action.meta.requestId];

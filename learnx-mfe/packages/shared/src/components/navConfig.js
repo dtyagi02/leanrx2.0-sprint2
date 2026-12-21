@@ -2,7 +2,7 @@
 // file so Shell.jsx doesn't have to know about every page individually.
 
 import {
-  LayoutDashboard, BookOpen, Users, BarChart3, Settings, Route, History, User, MessageSquare,
+  LayoutDashboard, BookOpen, Users, BarChart3, ShieldAlert, Route, History, User, MessageSquare,
 } from 'lucide-react';
 
 export const adminNavItems = [
@@ -10,8 +10,20 @@ export const adminNavItems = [
   { label: 'Subjects', to: '/admin/subjects', icon: BookOpen },
   { label: 'Students', to: '/admin/students', icon: Users },
   { label: 'Reports', to: '/admin/reports', icon: BarChart3 },
-  // { label: 'Settings', to: '/admin/settings', icon: Settings },
 ];
+
+export const adminModeratorNavItem = {
+  label: 'Moderation',
+  to: '/admin/moderation',
+  icon: ShieldAlert,
+};
+
+export function getAdminNavItems(user) {
+  if (user?.role === 'ADMIN' && user?.canModerateSocial === true) {
+    return [...adminNavItems, adminModeratorNavItem];
+  }
+  return adminNavItems;
+}
 
 export const studentNavItems = [
   { label: 'Home', to: '/student', icon: LayoutDashboard, end: true },

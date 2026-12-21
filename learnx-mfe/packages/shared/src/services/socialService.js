@@ -164,4 +164,20 @@ export const socialService = {
       method: 'DELETE',
     });
   },
+
+  async submitReport({ targetType, targetId, reason, details = '' }) {
+    const payload = {
+      targetType,
+      targetId,
+      reason,
+    };
+    const trimmedDetails = String(details ?? '').trim();
+    if (trimmedDetails) {
+      payload.details = trimmedDetails;
+    }
+    return apiClient.request('/social/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };

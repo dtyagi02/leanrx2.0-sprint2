@@ -317,4 +317,42 @@ describe('socialService', () => {
     expect(lastUrl).toContain(`/social/posts?feed=author&authorId=${STUDENT_2}&limit=20`);
     expect(lastUrl).not.toContain('q=');
   });
+
+  it('submits content reports with trimmed optional details via POST /social/reports', async () => {
+    const POST_UUID = '11111111-1111-4111-8111-111111111111';
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: () =>
+        Promise.resolve({
+          id: '99999999-9999-4999-8999-999999999999',
+          targetType: 'POST',
+          targetId: POST_UUID,
+          reason: 'HARASSMENT',
+          status: 'PENDING',
+        }),
+    });
+
+    const res = await socialService.submitReport({
+      targetType: 'POST',
+      targetId: POST_UUID,
+      reason: 'HARASSMENT',
+      details: '  Abusive message  ',
+    });
+
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining('/social/reports'),
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify({
+          targetType: 'POST',
+          targetId: POST_UUID,
+          reason: 'HARASSMENT',
+          details: 'Abusive message',
+        }),
+      })
+    );
+    expect(res.status).toBe('PENDING');
+  });
 });

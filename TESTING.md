@@ -39,7 +39,7 @@ Playwright E2E tests register unique timestamped student accounts (`e2e_alice_<t
 cd learnx-api
 npm test
 
-# 2. Frontend unit & component tests (24 files, 138 tests — includes graphqlService, Redux workspace/social & Phase 2–6 RTL suites)
+# 2. Frontend unit & component tests (27 files, 152 tests — includes graphqlService, Redux workspace/social & Phase 2–7.3 RTL suites)
 cd ..\learnx-mfe
 npm run test:run
 

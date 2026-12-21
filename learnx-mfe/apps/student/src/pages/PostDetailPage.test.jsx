@@ -18,6 +18,7 @@ vi.mock('@shared/services/socialService.js', () => ({
     deleteComment: vi.fn(),
     likePost: vi.fn(),
     unlikePost: vi.fn(),
+    submitReport: vi.fn(),
   },
 }));
 
@@ -148,7 +149,7 @@ describe('Phase 4 PostDetailPage Comments & One-Level Replies', () => {
     expect(screen.getByRole('heading', { name: 'Comments (4)' })).toBeInTheDocument();
   });
 
-  it('respects authorship controls, rolls back failed optimistic edit/delete, and renders [deleted] parents safely', async () => {
+  it('respects authorship controls, rolls back failed optimistic edit/delete, and removes entire comment thread without placeholders', async () => {
     const user = userEvent.setup();
     socialService.getPost.mockResolvedValueOnce(makePost({ isAuthor: false, commentsCount: 2 }));
     socialService.listComments.mockResolvedValueOnce({
@@ -159,15 +160,6 @@ describe('Phase 4 PostDetailPage Comments & One-Level Replies', () => {
           body: 'Author editable comment',
           replies: [makeReply({ isAuthor: false, body: 'Peer reply' })],
         }),
-        makeComment({
-          id: COMMENT_2,
-          isDeleted: true,
-          isAuthor: false,
-          canReply: false,
-          author: null,
-          body: '[deleted]',
-          replies: [makeReply({ id: '66666666-6666-4666-8666-666666666666', parentCommentId: COMMENT_2, body: 'Surviving reply' })],
-        }),
       ],
       nextCursor: null,
       hasNextPage: false,
@@ -176,8 +168,7 @@ describe('Phase 4 PostDetailPage Comments & One-Level Replies', () => {
     renderPostDetail();
 
     expect(await screen.findByText('Author editable comment')).toBeInTheDocument();
-    expect(screen.getByText('[deleted]')).toBeInTheDocument();
-    expect(screen.getByText('Surviving reply')).toBeInTheDocument();
+    expect(screen.getByText('Peer reply')).toBeInTheDocument();
 
     // Only the authored top-level comment has Edit and Delete buttons
     expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
@@ -197,25 +188,27 @@ describe('Phase 4 PostDetailPage Comments & One-Level Replies', () => {
       expect(screen.getByText('Author editable comment')).toBeInTheDocument();
     });
 
-    // Failed optimistic delete restores comment cleanly and preserves count
+    // Failed optimistic delete restores comment + replies cleanly and preserves count
     socialService.deleteComment.mockRejectedValueOnce(new Error('Delete conflict'));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Confirm Delete' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Delete conflict');
     expect(screen.getByText('Author editable comment')).toBeInTheDocument();
+    expect(screen.getByText('Peer reply')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Comments (2)' })).toBeInTheDocument();
 
-    // Successful delete of top-level comment with replies converts it to [deleted]
+    // Successful delete of top-level comment hides the entire thread (including replies) without placeholders
     socialService.deleteComment.mockResolvedValueOnce({ id: COMMENT_1, deleted: true });
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Confirm Delete' }));
 
     await waitFor(() => {
       expect(screen.queryByText('Author editable comment')).not.toBeInTheDocument();
     });
-    expect(screen.getAllByText('[deleted]')).toHaveLength(2);
-    expect(screen.getByText('Peer reply')).toBeInTheDocument();
+    expect(screen.queryByText('Peer reply')).not.toBeInTheDocument();
+    expect(screen.queryByText('[deleted]')).not.toBeInTheDocument();
+    expect(screen.queryByText('[removed]')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Comments (0)' })).toBeInTheDocument();
   });
 
   it('paginates comments with cursor pagination and handles error retry + archived read-only mode', async () => {
