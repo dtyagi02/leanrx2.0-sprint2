@@ -1,14 +1,17 @@
 import { expect, test } from '@playwright/test';
+import globalSetup from './global-setup.mjs';
 import {
   EXPECTED_APPLIED_MIGRATIONS,
   assertConnectedTestDatabase,
-  assertSafeE2eDatabaseTarget,
   capturePgAuditBaseline,
   createRunToken,
   ensureE2eModeratorAndDemoFixtures,
+  fetchRunAuditLogsViaApi,
   filterRunAuditLogs,
   getE2eIdentities,
   importApiModule,
+  resolveE2eTestDatabaseName,
+  resolveValidatedE2eEnvironment,
   verifyModeratorFixtureInvariants,
 } from './helpers/e2eInfra.mjs';
 
@@ -42,7 +45,7 @@ function attachInfraMonitors(page) {
 test.describe.serial('Phase 8.1: E2E Infrastructure, Database Safety & Fixture Hardening', () => {
   test.beforeAll(() => {
     process.env.NODE_ENV = 'test';
-    process.env.PG_TEST_DATABASE = process.env.PG_TEST_DATABASE || 'learnx_test';
+    process.env.PG_TEST_DATABASE = resolveValidatedE2eEnvironment(process.env);
   });
 
   test.afterAll(async () => {
@@ -50,58 +53,73 @@ test.describe.serial('Phase 8.1: E2E Infrastructure, Database Safety & Fixture H
     await closePgPool();
   });
 
-  test('validates dedicated test DB safety, migration readiness, idempotent moderator fixture, and audit-log isolation across cleanup', async ({
+  test('validates empty/unsafe DB rejection in globalSetup, filterRunAuditLogs strict matching, paginated audit lookup, and fixture idempotency', async ({
     request,
   }) => {
-    // 1. Unsafe database configurations fail loudly before any connection or truncation
-    expect(() =>
-      assertSafeE2eDatabaseTarget({
-        nodeEnv: 'production',
-        pgDatabase: 'learnx',
-        pgTestDatabase: 'learnx_test',
-      })
-    ).toThrow(/production/i);
-    expect(() =>
-      assertSafeE2eDatabaseTarget({
-        nodeEnv: 'test',
-        pgDatabase: 'learnx',
-        pgTestDatabase: 'learnx',
-      })
-    ).toThrow(/development database/i);
-    expect(() =>
-      assertSafeE2eDatabaseTarget({
-        nodeEnv: 'test',
-        pgDatabase: 'learnx',
-        pgTestDatabase: '',
-      })
-    ).toThrow(/PG_TEST_DATABASE/i);
-    expect(() =>
-      assertSafeE2eDatabaseTarget({
-        nodeEnv: 'test',
-        pgDatabase: 'learnx',
-        pgTestDatabase: 'learnx_prod',
-      })
-    ).toThrow(/production-named/i);
-    expect(() =>
-      assertSafeE2eDatabaseTarget({
-        nodeEnv: 'test',
-        pgDatabase: 'custom_db',
-        pgTestDatabase: 'custom_db',
-      })
-    ).toThrow(/development database/i);
-    expect(
-      assertSafeE2eDatabaseTarget({
-        nodeEnv: 'test',
-        pgDatabase: 'learnx',
-        pgTestDatabase: 'learnx_test',
-      })
-    ).toBe('learnx_test');
-
-    // 2. Verify connected PG pool targets learnx_test with all 0001-0010 migrations applied
     const { getPgPool } = await importApiModule('config/postgres.js');
     const { getMigrationStatus } = await importApiModule('database/scripts/migrate.js');
     const pool = getPgPool();
-    const expectedDb = process.env.PG_TEST_DATABASE || 'learnx_test';
+
+    // 1. Verify unset vs empty/whitespace/unsafe PG_TEST_DATABASE via actual globalSetup & fixture paths
+    expect(resolveE2eTestDatabaseName({ NODE_ENV: 'test' })).toBe('learnx_test');
+    expect(
+      resolveValidatedE2eEnvironment({
+        NODE_ENV: 'test',
+        PGDATABASE: 'learnx',
+        PG_TEST_DATABASE: 'learnx_custom_test',
+      })
+    ).toBe('learnx_custom_test');
+
+    // Capture a pre-check count on users to prove rejected configs fail before any DB cleanup/mutation
+    const usersBeforeUnsafeChecks = Number(
+      (await pool.query('SELECT COUNT(*)::int AS cnt FROM users')).rows[0].cnt
+    );
+    expect(usersBeforeUnsafeChecks).toBeGreaterThanOrEqual(3);
+
+    const originalNodeEnv = process.env.NODE_ENV;
+    const hasOriginalTestDb = Object.prototype.hasOwnProperty.call(process.env, 'PG_TEST_DATABASE');
+    const originalTestDb = process.env.PG_TEST_DATABASE;
+
+    try {
+      const invalidCases = [
+        { value: '', pattern: /non-empty/i },
+        { value: '   ', pattern: /non-empty/i },
+        { value: 'learnx', pattern: /development database/i },
+        { value: 'learnx_prod', pattern: /production-named/i },
+      ];
+
+      for (const { value, pattern } of invalidCases) {
+        process.env.NODE_ENV = 'test';
+        process.env.PG_TEST_DATABASE = value;
+        await expect(globalSetup()).rejects.toThrow(pattern);
+        await expect(ensureE2eModeratorAndDemoFixtures({ resetMutableData: true })).rejects.toThrow(
+          pattern
+        );
+      }
+
+      process.env.NODE_ENV = 'production';
+      process.env.PG_TEST_DATABASE = 'learnx_test';
+      await expect(globalSetup()).rejects.toThrow(/production/i);
+
+      delete process.env.PG_TEST_DATABASE;
+      process.env.NODE_ENV = 'test';
+      expect(resolveValidatedE2eEnvironment(process.env)).toBe('learnx_test');
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv;
+      if (hasOriginalTestDb) {
+        process.env.PG_TEST_DATABASE = originalTestDb;
+      } else {
+        delete process.env.PG_TEST_DATABASE;
+      }
+    }
+
+    const usersAfterUnsafeChecks = Number(
+      (await pool.query('SELECT COUNT(*)::int AS cnt FROM users')).rows[0].cnt
+    );
+    expect(usersAfterUnsafeChecks).toBe(usersBeforeUnsafeChecks);
+
+    // 2. Verify connected PG pool targets learnx_test with all 0001-0010 migrations applied
+    const expectedDb = resolveValidatedE2eEnvironment(process.env);
     await assertConnectedTestDatabase(pool, expectedDb);
 
     const migrationStatus = await getMigrationStatus({ useTestDatabase: true });
@@ -125,8 +143,37 @@ test.describe.serial('Phase 8.1: E2E Infrastructure, Database Safety & Fixture H
       identities.admin.username
     );
 
-    // 4. Audit-log baseline capture & per-run isolation survive mutable-table cleanup and DB immutability triggers remain intact
-    const runToken = createRunToken('infra_audit');
+    // 4. Strict filterRunAuditLogs behavior (token errors, exact boundary match, baseline exclusion, immutability)
+    const unitToken = 'infra_tok_123';
+    const sampleLogs = Object.freeze([
+      Object.freeze({ id: 'base-1', reason: `Probe ${unitToken}` }),
+      Object.freeze({ id: 'new-similar-1', reason: `Probe ${unitToken}4` }),
+      Object.freeze({ id: 'new-similar-2', reason: `Probe x${unitToken}` }),
+      Object.freeze({ id: 'new-unrelated', reason: 'Unrelated moderation note' }),
+      Object.freeze({ id: 'new-exact', reason: `Probe ${unitToken}` }),
+    ]);
+    const sampleBaseline = new Set(['base-1']);
+
+    expect(() => filterRunAuditLogs(sampleLogs, { baselineIds: sampleBaseline })).toThrow(/runToken/i);
+    expect(() =>
+      filterRunAuditLogs(sampleLogs, { baselineIds: sampleBaseline, runToken: '' })
+    ).toThrow(/runToken/i);
+    expect(() =>
+      filterRunAuditLogs(sampleLogs, { baselineIds: sampleBaseline, runToken: '   ' })
+    ).toThrow(/runToken/i);
+    expect(filterRunAuditLogs([], { baselineIds: sampleBaseline, runToken: unitToken })).toEqual([]);
+
+    const exactFiltered = filterRunAuditLogs(sampleLogs, {
+      baselineIds: sampleBaseline,
+      runToken: unitToken,
+    });
+    expect(exactFiltered.map((entry) => entry.id)).toEqual(['new-exact']);
+    expect([...sampleBaseline]).toEqual(['base-1']);
+    expect(sampleLogs).toHaveLength(5);
+
+    // 5. Real DB & cursor-paginated Audit API isolation surviving mutable cleanup
+    const runTokenA = createRunToken('infra_audit_a');
+    const runTokenB = createRunToken('infra_audit_b');
     const baselineIds = await capturePgAuditBaseline(pool);
 
     const studentLoginRes = await request.post('http://127.0.0.1:8080/api/auth/login', {
@@ -136,17 +183,6 @@ test.describe.serial('Phase 8.1: E2E Infrastructure, Database Safety & Fixture H
     expect(studentLoginRes.status()).toBe(200);
     const studentCookies = studentLoginRes.headers()['set-cookie'];
 
-    const probePostRes = await request.post('http://127.0.0.1:8080/api/social/posts', {
-      data: {
-        scope: 'GENERAL',
-        title: `Infra Probe ${runToken}`,
-        body: `Validating append-only audit isolation ${runToken}`,
-      },
-      headers: { Origin: 'http://localhost:5000', Cookie: studentCookies },
-    });
-    expect(probePostRes.status()).toBe(201);
-    const probePost = await probePostRes.json();
-
     const modLoginRes = await request.post('http://127.0.0.1:8080/api/auth/login', {
       data: { username: identities.moderator.username, password: identities.moderator.password },
       headers: { Origin: 'http://localhost:5000' },
@@ -154,38 +190,86 @@ test.describe.serial('Phase 8.1: E2E Infrastructure, Database Safety & Fixture H
     expect(modLoginRes.status()).toBe(200);
     const modCookies = modLoginRes.headers()['set-cookie'];
 
-    const modHideRes = await request.patch(
-      `http://127.0.0.1:8080/api/admin/moderation/posts/${probePost.id}`,
-      {
-        data: { action: 'HIDE_CONTENT', reason: `Infra audit check ${runToken}` },
-        headers: { Origin: 'http://localhost:5000', Cookie: modCookies },
-      }
-    );
-    expect(modHideRes.status()).toBe(200);
-
-    const apiAuditRes = await request.get('http://127.0.0.1:8080/api/admin/moderation/audit-logs?limit=50', {
-      headers: { Origin: 'http://localhost:5000', Cookie: modCookies },
+    // Create Post A (runTokenA) and hide it first, then Post B (runTokenB) and hide it second so runTokenA sits on page 2 when pageLimit=1
+    const postARes = await request.post('http://127.0.0.1:8080/api/social/posts', {
+      data: {
+        scope: 'GENERAL',
+        title: `Infra Probe A ${runTokenA}`,
+        body: `Validating audit cursor page 2 isolation ${runTokenA}`,
+      },
+      headers: { Origin: 'http://localhost:5000', Cookie: studentCookies },
     });
-    expect(apiAuditRes.status()).toBe(200);
-    const apiAuditJson = await apiAuditRes.json();
-    const matchedApiLogs = filterRunAuditLogs(apiAuditJson.items, { baselineIds, runToken });
-    expect(matchedApiLogs).toHaveLength(1);
-    expect(matchedApiLogs[0].targetExternalId).toBe(probePost.id);
+    expect(postARes.status()).toBe(201);
+    const postA = await postARes.json();
+
+    expect(
+      (
+        await request.patch(`http://127.0.0.1:8080/api/admin/moderation/posts/${postA.id}`, {
+          data: { action: 'HIDE_CONTENT', reason: `Infra audit A ${runTokenA}` },
+          headers: { Origin: 'http://localhost:5000', Cookie: modCookies },
+        })
+      ).status()
+    ).toBe(200);
+
+    const postBRes = await request.post('http://127.0.0.1:8080/api/social/posts', {
+      data: {
+        scope: 'GENERAL',
+        title: `Infra Probe B ${runTokenB}`,
+        body: `Newer audit entry pushing Probe A to next page ${runTokenB}`,
+      },
+      headers: { Origin: 'http://localhost:5000', Cookie: studentCookies },
+    });
+    expect(postBRes.status()).toBe(201);
+    const postB = await postBRes.json();
+
+    expect(
+      (
+        await request.patch(`http://127.0.0.1:8080/api/admin/moderation/posts/${postB.id}`, {
+          data: { action: 'HIDE_CONTENT', reason: `Infra audit B ${runTokenB}` },
+          headers: { Origin: 'http://localhost:5000', Cookie: modCookies },
+        })
+      ).status()
+    ).toBe(200);
+
+    // Traverse cursor pagination (limit=1) until runTokenA is located beyond page 1
+    const foundA = await fetchRunAuditLogsViaApi({
+      request,
+      cookies: modCookies,
+      baselineIds,
+      runToken: runTokenA,
+      pageLimit: 1,
+      stopWhenFound: true,
+    });
+    expect(foundA.pagesFetched).toBeGreaterThanOrEqual(2);
+    expect(foundA.items).toHaveLength(1);
+    expect(foundA.items[0].targetExternalId).toBe(postA.id);
+
+    // Exhaust pagination when searching for an absent token
+    const missingSearch = await fetchRunAuditLogsViaApi({
+      request,
+      cookies: modCookies,
+      baselineIds,
+      runToken: createRunToken('infra_audit_absent'),
+      pageLimit: 20,
+      stopWhenFound: true,
+    });
+    expect(missingSearch.items).toEqual([]);
+    expect(missingSearch.exhausted).toBe(true);
 
     // Immutability triggers remain active (UPDATE/DELETE/TRUNCATE fail with 42501)
     await expect(
-      pool.query('DELETE FROM moderation_audit_logs WHERE id = $1::uuid', [matchedApiLogs[0].id])
+      pool.query('DELETE FROM moderation_audit_logs WHERE id = $1::uuid', [foundA.items[0].id])
     ).rejects.toMatchObject({ code: '42501' });
 
     // Simulate E2E clean reset -> audit row created by this run survives cleanly
     await ensureE2eModeratorAndDemoFixtures({ resetMutableData: true });
     const survivedRow = await pool.query(
       'SELECT id, reason, target_external_id AS "targetExternalId" FROM moderation_audit_logs WHERE id = $1::uuid',
-      [matchedApiLogs[0].id]
+      [foundA.items[0].id]
     );
     expect(survivedRow.rows).toHaveLength(1);
-    expect(survivedRow.rows[0].targetExternalId).toBe(probePost.id);
-    expect(survivedRow.rows[0].reason).toContain(runToken);
+    expect(survivedRow.rows[0].targetExternalId).toBe(postA.id);
+    expect(survivedRow.rows[0].reason).toContain(runTokenA);
   });
 
   test('verifies backend health/readiness, Host/Admin/Student MFE runtime loading, and 3-identity authorization boundaries', async ({

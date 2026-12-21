@@ -11,6 +11,8 @@ export const ROOT_DIR = path.resolve(MFE_DIR, '..');
 export const API_DIR = path.join(ROOT_DIR, 'learnx-api');
 export const VITE_BIN = path.join(MFE_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
 
+export const DEFAULT_E2E_TEST_DATABASE = 'learnx_test';
+
 export const EXPECTED_APPLIED_MIGRATIONS = [
   '0001_initial_infrastructure',
   '0002_identity_users',
@@ -57,27 +59,51 @@ export function getE2eIdentities() {
 }
 
 /**
+ * Resolves PG_TEST_DATABASE without masking explicitly empty or whitespace-only values.
+ * Only applies the documented default ('learnx_test') when PG_TEST_DATABASE is genuinely absent.
+ */
+export function resolveE2eTestDatabaseName(rawEnv = process.env) {
+  if (!rawEnv || typeof rawEnv !== 'object') {
+    throw new Error('Invalid E2E environment object');
+  }
+
+  const hasExplicitKey = Object.prototype.hasOwnProperty.call(rawEnv, 'PG_TEST_DATABASE');
+  const rawValue = rawEnv.PG_TEST_DATABASE;
+
+  if (!hasExplicitKey || rawValue === undefined) {
+    return DEFAULT_E2E_TEST_DATABASE;
+  }
+
+  return rawValue === null ? '' : String(rawValue);
+}
+
+/**
  * Strictly validates that Playwright E2E targets only a dedicated, non-production,
  * non-development PostgreSQL test database before opening connections or running cleanup.
  */
 export function assertSafeE2eDatabaseTarget({
   nodeEnv = process.env.NODE_ENV,
-  pgDatabase = process.env.PGDATABASE || 'learnx',
-  pgTestDatabase = process.env.PG_TEST_DATABASE,
+  pgDatabase = process.env.PGDATABASE ?? 'learnx',
+  pgTestDatabase,
 } = {}) {
   const normalizedEnv = String(nodeEnv ?? '').trim().toLowerCase();
   if (normalizedEnv === 'production' || normalizedEnv === 'prod') {
     throw new Error('Refusing to run E2E suite in production environment (NODE_ENV=production)');
   }
   if (normalizedEnv && normalizedEnv !== 'test') {
-    throw new Error(`Refusing to run E2E suite when NODE_ENV is explicitly "${normalizedEnv}" instead of "test"`);
+    throw new Error(
+      `Refusing to run E2E suite when NODE_ENV is explicitly "${normalizedEnv}" instead of "test"`
+    );
   }
 
   const normalizedDevDb = String(pgDatabase ?? '').trim();
-  const normalizedTestDb = String(pgTestDatabase ?? '').trim();
+  const rawTestDb = pgTestDatabase === undefined ? '' : pgTestDatabase === null ? '' : String(pgTestDatabase);
+  const normalizedTestDb = rawTestDb.trim();
 
   if (!normalizedTestDb) {
-    throw new Error('Invalid E2E database configuration: PG_TEST_DATABASE must be explicitly non-empty');
+    throw new Error(
+      'Invalid E2E database configuration: PG_TEST_DATABASE must be explicitly non-empty and not whitespace-only'
+    );
   }
   if (normalizedTestDb === 'learnx' || (normalizedDevDb && normalizedTestDb === normalizedDevDb)) {
     throw new Error(
@@ -96,6 +122,26 @@ export function assertSafeE2eDatabaseTarget({
   }
 
   return normalizedTestDb;
+}
+
+/**
+ * Single authoritative entry point used by global-setup.mjs and fixture helpers
+ * to resolve and strictly validate the E2E database environment before any DB call.
+ */
+export function resolveValidatedE2eEnvironment(rawEnv = process.env) {
+  const candidateTestDb = resolveE2eTestDatabaseName(rawEnv);
+  const hasExplicitDevDb =
+    rawEnv &&
+    typeof rawEnv === 'object' &&
+    Object.prototype.hasOwnProperty.call(rawEnv, 'PGDATABASE') &&
+    rawEnv.PGDATABASE !== undefined;
+  const candidateDevDb = hasExplicitDevDb ? rawEnv.PGDATABASE : 'learnx';
+
+  return assertSafeE2eDatabaseTarget({
+    nodeEnv: rawEnv?.NODE_ENV,
+    pgDatabase: candidateDevDb,
+    pgTestDatabase: candidateTestDb,
+  });
 }
 
 export async function importApiModule(relativePathFromSrc) {
@@ -171,11 +217,7 @@ export async function verifyModeratorFixtureInvariants(pool, moderatorUsername, 
 }
 
 export async function ensureE2eModeratorAndDemoFixtures({ resetMutableData = false } = {}) {
-  const preValidatedTarget = assertSafeE2eDatabaseTarget({
-    nodeEnv: process.env.NODE_ENV,
-    pgDatabase: process.env.PGDATABASE,
-    pgTestDatabase: process.env.PG_TEST_DATABASE || 'learnx_test',
-  });
+  const preValidatedTarget = resolveValidatedE2eEnvironment(process.env);
 
   process.env.NODE_ENV = 'test';
   process.env.PG_TEST_DATABASE = preValidatedTarget;
@@ -289,19 +331,38 @@ export async function capturePgAuditBaseline(pool) {
   return new Set(res.rows.map((row) => row.id));
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesExactRunToken(text, runToken) {
+  if (!text) return false;
+  const pattern = new RegExp(
+    `(?:^|[^A-Za-z0-9_-])${escapeRegExp(runToken)}(?=$|[^A-Za-z0-9_-])`
+  );
+  return pattern.test(String(text));
+}
+
 /**
- * Filters audit logs down to rows created after `baselineIds` that belong to `runToken`.
+ * Filters audit logs down to newly created rows (absent from `baselineIds`) matching `runToken`
+ * on token boundaries inside audit reason or target snapshot fields.
+ * Throws if `runToken` is missing, empty, whitespace-only, or not a string.
  */
 export function filterRunAuditLogs(logs = [], { baselineIds = new Set(), runToken } = {}) {
-  const token = String(runToken ?? '').trim();
-  return logs.filter((entry) => {
-    if (baselineIds.has(entry.id)) {
+  if (typeof runToken !== 'string' || !runToken.trim()) {
+    throw new Error('Invalid E2E audit filter: non-empty string "runToken" is required');
+  }
+  const token = runToken.trim();
+  const safeLogs = Array.isArray(logs) ? logs : [];
+  const baselineSet =
+    baselineIds instanceof Set ? baselineIds : new Set(Array.isArray(baselineIds) ? baselineIds : []);
+
+  return safeLogs.filter((entry) => {
+    if (!entry || !entry.id || baselineSet.has(entry.id)) {
       return false;
     }
-    if (!token) {
-      return true;
-    }
-    const searchable = [
+
+    const candidateFields = [
       entry.reason,
       entry.targetTitleSnapshot,
       entry.target_title_snapshot,
@@ -311,9 +372,82 @@ export function filterRunAuditLogs(logs = [], { baselineIds = new Set(), runToke
       entry.report_details_snapshot,
       entry.targetAuthorUsernameSnapshot,
       entry.target_author_username_snapshot,
-    ]
-      .filter(Boolean)
-      .join(' ');
-    return searchable.includes(token);
+      entry.targetSubjectNameSnapshot,
+      entry.target_subject_name_snapshot,
+    ];
+
+    return candidateFields.some((field) => matchesExactRunToken(field, token));
   });
+}
+
+/**
+ * Traverses cursor-paginated `GET /api/admin/moderation/audit-logs` pages until all matching
+ * run entries are found (stopping early when `stopWhenFound` is true) or pagination is exhausted.
+ */
+export async function fetchRunAuditLogsViaApi({
+  request,
+  baseURL = 'http://127.0.0.1:8080',
+  cookies,
+  baselineIds = new Set(),
+  runToken,
+  pageLimit = 20,
+  origin = 'http://localhost:5000',
+  stopWhenFound = true,
+  maxPages = 100,
+}) {
+  if (typeof runToken !== 'string' || !runToken.trim()) {
+    throw new Error('Invalid E2E audit query: non-empty string "runToken" is required');
+  }
+
+  let cursor = null;
+  let pagesFetched = 0;
+  let exhausted = false;
+  const matched = [];
+  const visitedCursors = new Set();
+
+  while (pagesFetched < maxPages) {
+    const params = new URLSearchParams({ limit: String(pageLimit) });
+    if (cursor) {
+      params.set('cursor', cursor);
+    }
+
+    const res = await request.get(`${baseURL}/api/admin/moderation/audit-logs?${params.toString()}`, {
+      headers: {
+        Origin: origin,
+        Cookie: cookies,
+      },
+    });
+    if (res.status() !== 200) {
+      throw new Error(`Audit-log API pagination failed with HTTP ${res.status()}`);
+    }
+
+    const payload = await res.json();
+    pagesFetched += 1;
+
+    const pageMatches = filterRunAuditLogs(payload.items || [], {
+      baselineIds,
+      runToken,
+    });
+    matched.push(...pageMatches);
+
+    if (stopWhenFound && matched.length > 0) {
+      break;
+    }
+
+    if (!payload.hasNextPage || !payload.nextCursor) {
+      exhausted = true;
+      break;
+    }
+    if (visitedCursors.has(payload.nextCursor)) {
+      throw new Error('Audit-log API pagination loop detected (duplicate cursor)');
+    }
+    visitedCursors.add(payload.nextCursor);
+    cursor = payload.nextCursor;
+  }
+
+  return {
+    items: matched,
+    pagesFetched,
+    exhausted,
+  };
 }

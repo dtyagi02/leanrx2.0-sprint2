@@ -3,9 +3,9 @@ import http from 'node:http';
 import {
   MFE_DIR,
   VITE_BIN,
-  assertSafeE2eDatabaseTarget,
   ensureE2eModeratorAndDemoFixtures,
   importApiModule,
+  resolveValidatedE2eEnvironment,
   verifyBuiltDistArtifacts,
 } from './helpers/e2eInfra.mjs';
 
@@ -86,12 +86,8 @@ function spawnPreviewServer(label, configFile) {
 }
 
 export default async function globalSetup() {
-  // Reject explicit unsafe production or non-test environments before any database mutation
-  const safeTestDb = assertSafeE2eDatabaseTarget({
-    nodeEnv: process.env.NODE_ENV,
-    pgDatabase: process.env.PGDATABASE,
-    pgTestDatabase: process.env.PG_TEST_DATABASE || 'learnx_test',
-  });
+  // Reject explicit empty, whitespace, production, or non-test environments before any DB call
+  const safeTestDb = resolveValidatedE2eEnvironment(process.env);
 
   process.env.NODE_ENV = 'test';
   process.env.PG_TEST_DATABASE = safeTestDb;
