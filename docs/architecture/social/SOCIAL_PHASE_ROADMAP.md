@@ -1,0 +1,98 @@
+# LearnX Social System — Phase Roadmap
+
+```mermaid
+flowchart LR
+  P0["Social Phase 0<br/>LMS Verification<br/>(Complete)"]
+  P1["Social Phase 1 / 1.1<br/>Architecture & Revisions<br/>(Current)"]
+  P2["Social Phase 2<br/>Profiles & Follows<br/>(0006)"]
+  P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(0007)"]
+  P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(0008)"]
+  P5["Social Phase 5<br/>Post Likes<br/>(0009)"]
+  P6["Social Phase 6<br/>Personalized Feeds & Search"]
+  P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(0010)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance"]
+
+  P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
+```
+
+---
+
+## Social Phase 0: Existing LMS Verification & Stabilization — **COMPLETE**
+- Verified PostgreSQL `0001`–`0005`, backend `18/18` suites (`96` tests), frontend `17/17` suites (`108` tests), all 3 production builds, Playwright E2E `4/4`, and `npm run dev` startup across `/`, `/student`, `/admin`.
+
+## Social Phase 1 & 1.1: Architecture, Database Design & Corrections — **CURRENT (Design Only)**
+- Delivered and aligned all 8 architecture documents under `docs/architecture/social/` (retaining subject discussion history via `ON DELETE RESTRICT` + subject archival, explicit enrollment status filtering everywhere, immutable DB-enforced moderation audit logs, standardized keyset pagination, and strict `/api/social/*` vs `/api/admin/*` separation).
+
+---
+
+## Social Phase 2: Student Profiles & Follows
+- **Dependencies:** Social Phase 1.1 approval.
+- **Database Changes:** Migration `0006_social_profiles_and_follows.sql` (`users.bio`, `idx_users_active_students_search_keyset`, `student_follows` + indexes).
+- **Backend Changes:** Shared `validateUuidParam`; `identity` profile endpoints (`GET/PATCH /me`, `GET /search` with `{ sortKey, id }` cursor, `GET /:studentId` restricted to `STUDENT`); `modules/social-follows/` (`POST/DELETE /:studentId`, `GET .../followers`, `GET .../following` with `{ createdAt, id }` cursor).
+- **Frontend Changes:** `socialService.js` (profile/follow APIs), `StudentProfilePage.jsx`, `StudentProfileHeader.jsx`, `FollowButton.jsx`, `FollowConnectionsPage.jsx`, `Profile` nav item & routes in `StudentApp.jsx`.
+- **Test Requirements:** `social.phase2-profiles-follows.test.js` + RTL tests + full LMS regression.
+- **Acceptance Criteria:** Students edit `name`/`bio`, search active students deterministically, follow/unfollow concurrently without duplicates, and Admins receive `403` on `/api/social/*`.
+- **Out of Scope:** Posts, comments, likes, feeds, moderation, avatars, user-to-user blocking.
+
+---
+
+## Social Phase 3: Community Posts, Course Discussions & Subject Archival
+- **Dependencies:** Social Phase 2.
+- **Database Changes:** Migration `0007_social_discussion_posts.sql` (`subjects.is_archived` & `archived_at` + active catalog partial index, `discussion_scope`, `discussion_posts` with `subject_id ON DELETE RESTRICT`, partial feed indexes, `set_updated_at` trigger).
+- **Backend Changes:** `modules/social-discussions/` post slice (`POST/GET /api/social/posts`, `GET/PATCH/DELETE /api/social/posts/:postId`), unified `assertSubjectDiscussionAccess()` enforcing `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` on all post read/edit/delete operations and `409` on archived writes; `subjects` archival (`PATCH /api/admin/subjects/:id/archive`), `409` guard on `DELETE /api/subjects/:id` when discussions exist, public catalog filtering `is_archived = FALSE`, and `POST /api/enrollments` archived rejection.
+- **Frontend Changes:** `socialSlice.js` base post state, `CommunityFeedPage.jsx`, `SubjectDiscussionsPage.jsx` (read-only notice when archived), `PostCard.jsx`, `PostComposer.jsx`, `PostDetailPage.jsx`, Admin `SubjectsPage` archival flow.
+- **Test Requirements:** `social.phase3-posts-and-subject-archival.test.js` + RTL tests + LMS regression.
+- **Acceptance Criteria:** Subject discussions preserve history on archival, non-enrolled students get `403` on all `SUBJECT` post operations (including `DELETE`), and existing LMS `DELETE /api/subjects/:id` still passes when zero discussions exist.
+- **Out of Scope:** Comments/replies, likes, following feed, moderation, and exceptional subject purge (`POST /api/admin/subjects/:subjectId/purge` and all purge tests belong strictly to Social Phase 7 alongside `moderation_audit_logs` in migration `0010`).
+
+---
+
+## Social Phase 4: Comments & 1-Level Replies
+- **Dependencies:** Social Phase 3.
+- **Database Changes:** Migration `0008_social_discussion_comments.sql` (`discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, indexes).
+- **Backend Changes:** Comment/reply endpoints (`GET/POST /posts/:postId/comments`, `PATCH/DELETE /comments/:commentId`), 2-query batched replies, `{ createdAt, id }` ascending pagination, deleted-parent tombstone handling, enrollment & archive checks.
+- **Frontend Changes:** `CommentSection.jsx`, `ReplyList.jsx` on `PostDetailPage.jsx`.
+- **Test Requirements:** `social.phase4-comments-replies.test.js` + RTL `PostDetailPage.test.jsx` + LMS regression.
+- **Acceptance Criteria:** Top-level comments & 1-level replies work; reply-to-reply fails at both API (`400`) and DB trigger level (`23514`); archived subjects reject mutations (`409`).
+- **Out of Scope:** Likes, following feed, moderation.
+
+---
+
+## Social Phase 5: Post Likes
+- **Dependencies:** Social Phase 4.
+- **Database Changes:** Migration `0009_social_post_likes.sql` (`post_likes` composite PK + index).
+- **Backend Changes:** `POST/DELETE /api/social/posts/:postId/likes`, single-query feed hydration (`likesCount`, `likedByMe`), enrollment & archive checks (`403`/`404`/`409`).
+- **Frontend Changes:** `LikeButton.jsx`, optimistic `togglePostLikeThunk` + rollback in `socialSlice.js`.
+- **Test Requirements:** `social.phase5-likes.test.js` + `socialSlice.test.js` + LMS regression.
+- **Acceptance Criteria:** Idempotent, race-safe likes with zero metadata leakage to unenrolled callers.
+- **Out of Scope:** Comment likes, following feed, moderation.
+
+---
+
+## Social Phase 6: Personalized Feeds, Discovery & Standardized Pagination
+- **Dependencies:** Social Phases 2–5.
+- **Database Changes:** None required (reuses `0006`–`0009` composite/partial indexes).
+- **Backend Changes:** Full `GET /api/social/posts` (`general`, `following`, `subject`, `author`, `?q=`), standardized `{ createdAt, id }` cursor validation, explicit `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` inside `viewer_enrollments` CTEs and profile `postsCount`.
+- **Frontend Changes:** Following tab, Profile posts list, search bar, student discovery search, `FeedPagination.jsx`.
+- **Test Requirements:** `social.phase6-feeds.test.js` + RTL tests + LMS regression.
+- **Acceptance Criteria:** Zero duplicates/skips under concurrent inserts, zero N+1 queries, zero restricted `SUBJECT` leakage in `following`/search/profile feeds.
+- **Out of Scope:** Moderation & reporting.
+
+---
+
+## Social Phase 7: Moderation, Audit Immutability, Purge & Hardening
+- **Dependencies:** Social Phases 3–6.
+- **Database Changes:** Migration `0010_social_content_reports_and_moderation.sql` (moderation enums, post/comment moderation columns, `content_reports` with partial open-report unique indexes, zero-FK `moderation_audit_logs` with plain external UUID columns, full snapshots, `purge_counts` JSONB, and `trg_moderation_audit_logs_immutable` trigger, plus updated partial feed indexes).
+- **Backend Changes:** `modules/social-moderation/` (`POST /api/social/reports` permitted even on archived subjects, `/api/admin/moderation/*` queue/actions/audit logs with `{ createdAt, id }` cursors), exceptional `POST /api/admin/subjects/:subjectId/purge` writing `PURGE_SUBJECT` audit snapshot + `purge_counts` before purging subject discussions, `socialWriteLimiter` verification.
+- **Frontend Changes:** `ReportDialog.jsx`, `moderationService.js`, `ModerationQueuePage.jsx`, Admin Subject Purge confirmation flow (if exposed in UI) + audit log viewer.
+- **Test Requirements:** `social.phase7-moderation-security.test.js` (including reporting, Admin moderation, audit-log immutability, zero-FK survival after entity deletion, and all `POST /api/admin/subjects/:subjectId/purge` authorization, transaction, rollback, and audit preservation tests) + RTL `ModerationQueuePage.test.jsx` + LMS regression.
+- **Acceptance Criteria:** Admins moderate any reported content without enrollment, `moderation_audit_logs` rejects `UPDATE`/`DELETE` at DB trigger level (`42501`), and exceptional subject purge succeeds cleanly without audit-log FK update failures while preserving all snapshots and deletion counts.
+- **Out of Scope:** Auto-hide on student report counts, user-to-user blocking, WebSockets.
+
+---
+
+## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance
+- **Dependencies:** Social Phases 2–7.
+- **Scope:** End-to-end verification across Host, Student, Admin MFEs, Express API, and PostgreSQL (`0001`–`0010`), query plan (`EXPLAIN ANALYZE`) validation, documentation alignment (`API_DOCUMENTATION.md`, `ARCHITECTURE.md`, `TESTING.md`), and production builds.
+- **Test Requirements:** Full backend Vitest, full frontend Vitest, all 3 Vite builds, existing LMS Playwright E2E + `social-e2e.spec.js`.
+- **Acceptance Criteria:** Zero regressions in LMS workflows and zero console/page/5xx errors across all student and admin E2E journeys.

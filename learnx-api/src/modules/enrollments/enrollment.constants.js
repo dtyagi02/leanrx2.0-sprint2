@@ -1,0 +1,5 @@
+export const ENROLLMENT_STATUSES = Object.freeze({
+  ENROLLED: 'ENROLLED',
+  IN_PROGRESS: 'IN_PROGRESS',
+  COMPLETED: 'COMPLETED',
+});

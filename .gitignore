@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Build & coverage outputs
+dist/
+coverage/
+*.log
+*.class
+
+# Editor & OS files
+.vscode/
+.DS_Store
+
+# Test & Playwright artifacts
+e2e-artifacts/
+test-results/
+playwright-report/
+
+# Local database backups & scratch files
+backups/
+assig2/data/
+/package-lock.json
+assig2/*cookie*.txt
+assig2/*_login.txt
+assig2/*_me.txt

@@ -1,0 +1,50 @@
+{
+  "name": "learnx-mfe",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "LearnX - an EdTech platform built as three small apps (host, admin, student) that share one design system and one mock data layer.",
+  "scripts": {
+    "dev": "concurrently -k -n admin,student,host -c magenta,cyan,green \"npm run dev:admin\" \"npm run dev:student\" \"npm run dev:host\"",
+    "dev:host": "vite --configLoader native --config vite.host.config.js",
+    "dev:admin": "vite --configLoader native --config vite.admin.config.js",
+    "dev:student": "vite --configLoader native --config vite.student.config.js",
+    "build": "npm run build:admin && npm run build:student && npm run build:host",
+    "build:host": "vite build --configLoader native --config vite.host.config.js",
+    "build:admin": "vite build --configLoader native --config vite.admin.config.js",
+    "build:student": "vite build --configLoader native --config vite.student.config.js",
+    "preview": "vite preview --configLoader native --config vite.host.config.js",
+    "preview:all": "concurrently -k -n admin,student,host -c magenta,cyan,green \"npm run preview:admin\" \"npm run preview:student\" \"npm run preview:host\"",
+    "preview:host": "vite preview --configLoader native --config vite.host.config.js",
+    "preview:admin": "vite preview --configLoader native --config vite.admin.config.js",
+    "preview:student": "vite preview --configLoader native --config vite.student.config.js",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@originjs/vite-plugin-federation": "^1.4.1",
+    "@radix-ui/react-dialog": "^1.1.23",
+    "@radix-ui/react-tabs": "^1.1.21",
+    "@reduxjs/toolkit": "^2.16.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "concurrently": "^9.2.1",
+    "framer-motion": "^12.38.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-redux": "^9.3.1",
+    "react-router-dom": "^7.13.1",
+    "vite": "^7.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.6",
+    "@vitest/coverage-v8": "^4.1.11",
+    "jsdom": "^30.0.1",
+    "vitest": "^4.1.11"
+  }
+}
