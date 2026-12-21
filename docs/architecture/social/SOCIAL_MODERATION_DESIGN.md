@@ -1,7 +1,7 @@
 # LearnX Social Development — Phase 7 Moderation & Content Governance Architecture
 
-**Status:** Phase 7.1 & 7.2 Backend Implemented & Verified (Frontend UI Pending Phase 7.3)  
-**Verified Baseline:** Migration `0010_social_content_reports_and_moderation.sql`, `social-moderation` backend module, and visibility enforcement across Phase 2–6 APIs + GraphQL.
+**Status:** Phase 7 Complete (P7.1–P7.4 Implemented, Integrated & Hardened)  
+**Verified Baseline:** Migration `0010_social_content_reports_and_moderation.sql`, `social-moderation` backend module, visibility enforcement across Phase 2–6 APIs + GraphQL, Student/Admin MFE moderation workflows (P7.3), and Phase 7.4 security/concurrency hardening (`26` backend test files / `144` tests, `27` frontend test files / `152` tests).
 
 Every section clearly distinguishes **Existing Implemented Behavior**, **Proposed Phase 7 Behavior**, and **Deferred Future Functionality**.
 
@@ -101,6 +101,7 @@ When `moderation_status IN ('HIDDEN', 'REMOVED')`:
 - **Comment Threads Without Placeholders (Decision D):** User soft-deletion (`soft_delete_discussion_comment_thread`) and moderator `REMOVED` (`trg_comments_cascade_parent_removal`) cascade to child replies atomically. Hiding or removing or deleting any parent comment makes its entire reply thread invisible without emitting `[deleted]` or `[removed]` placeholders while keeping full original records intact in PostgreSQL for audit & investigation.
 - **Explicit Report Resolution Only (Decision C):** Direct `PATCH /api/admin/moderation/posts/:postId` or `/comments/:commentId` actions never automatically modify `content_reports.status`; open reports stay open until explicitly updated through `PATCH /api/admin/moderation/reports/:reportId`.
 - **Single Moderator & No Subject Purge (Decisions A & E):** Controlled `social:assign-moderator` CLI manages the single `ADMIN` with `can_moderate_social = TRUE`, and subject archival (`PATCH /api/admin/subjects/:subjectId/archive`) remains the sole supported subject retirement workflow.
+- **Reply-Thread Probing Hardening (Phase 7.4):** `socialComment.service.js` evaluates target and parent comment `moderationStatus !== 'ACTIVE'` and `parentDeletedAt !== null` (`404`) before validating `parent.parentCommentId !== null` (`400`), preventing hidden/removed reply probing; `updatePostById` (`socialDiscussion.repository.js`) and `updateCommentBodyById` (`socialComment.repository.js`) also enforce `AND moderation_status = 'ACTIVE'` at SQL write boundaries.
 - **Production Deployment Privilege Requirement:** Because local development/test runs use the `postgres` role (`rolsuper = true`), production deployments must configure a dedicated non-superuser PostgreSQL application role granted strictly `SELECT, INSERT` on `moderation_audit_logs` (no `UPDATE`, `DELETE`, `TRUNCATE`, or trigger DDL ownership).
 
 ---

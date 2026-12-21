@@ -138,11 +138,15 @@ export async function createPostComment({
       if (!parent || parent.postId !== post.id) {
         throw badRequest('Parent comment does not belong to this post');
       }
+      if (
+        (parent.moderationStatus && parent.moderationStatus !== 'ACTIVE') ||
+        parent.parentDeletedAt !== null ||
+        (parent.parentModerationStatus && parent.parentModerationStatus !== 'ACTIVE')
+      ) {
+        throw notFound('Comment not found');
+      }
       if (parent.parentCommentId !== null) {
         throw badRequest('Nested replies deeper than one level are not permitted');
-      }
-      if (parent.moderationStatus && parent.moderationStatus !== 'ACTIVE') {
-        throw notFound('Comment not found');
       }
       if (parent.deletedAt !== null) {
         throw badRequest('Cannot reply to a deleted comment');
@@ -217,12 +221,16 @@ export async function createCommentReply({ commentId, viewerPgId, body }) {
     const isArchived = lockedSubject ? lockedSubject.isArchived : parent.subjectIsArchived;
     assertWritableSubjectState(parent.postScope, isArchived);
 
-    if (parent.parentCommentId !== null) {
-      throw badRequest('Nested replies deeper than one level are not permitted');
+    if (
+      (parent.moderationStatus && parent.moderationStatus !== 'ACTIVE') ||
+      parent.parentDeletedAt !== null ||
+      (parent.parentModerationStatus && parent.parentModerationStatus !== 'ACTIVE')
+    ) {
+      throw notFound('Comment not found');
     }
 
-    if (parent.moderationStatus && parent.moderationStatus !== 'ACTIVE') {
-      throw notFound('Comment not found');
+    if (parent.parentCommentId !== null) {
+      throw badRequest('Nested replies deeper than one level are not permitted');
     }
 
     if (parent.deletedAt !== null) {

@@ -9,7 +9,7 @@ flowchart LR
   P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Complete - 0008)"]
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
-  P7["Social Phase 7<br/>Moderation<br/>(Complete - P7.1, P7.2 & P7.3)"]
+  P7["Social Phase 7<br/>Moderation<br/>(Complete - P7.1 to P7.4)"]
   P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.0 Reconciled - Ready for P8.1)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
@@ -80,12 +80,13 @@ flowchart LR
 
 ---
 
-## Social Phase 7: Moderation, Visibility Enforcement & UI — **COMPLETE (P7.1, P7.2 & P7.3)**
+## Social Phase 7: Moderation, Visibility Enforcement & UI — **COMPLETE (P7.1–P7.4)**
 - **Dependencies:** Social Phases 3–6.
 - **Design Specifications (Phase 7.0):** [`SOCIAL_MODERATION_DESIGN.md`](./SOCIAL_MODERATION_DESIGN.md), [`SOCIAL_MODERATION_API_CONTRACTS.md`](./SOCIAL_MODERATION_API_CONTRACTS.md), [`SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md`](./SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md), [`SOCIAL_MODERATION_DATABASE_DESIGN.md`](./SOCIAL_MODERATION_DATABASE_DESIGN.md), [`SOCIAL_MODERATION_TEST_STRATEGY.md`](./SOCIAL_MODERATION_TEST_STRATEGY.md).
 - **Phase 7.1 Database Changes (Complete):** Migration `0010_social_content_reports_and_moderation.sql` (single-moderator `users.can_moderate_social` + `chk_users_moderator_must_be_admin` + `uq_users_single_social_moderator`, moderation enums excluding purge, `discussion_posts`/`discussion_comments` moderation columns & terminal `REMOVED` trigger, `trg_comments_cascade_parent_removal`, `soft_delete_discussion_comment_thread()`, `content_reports` with partial open-report unique indexes, zero-FK append-only `moderation_audit_logs` + immutable/no-truncate triggers + `REVOKE`, and refined `ACTIVE` feed partial indexes).
 - **Phase 7.2 Backend Changes (Complete):** `requireModerationCapability()` live auth guard, `assignSocialModerator.js` (`npm run social:assign-moderator`) controlled setup, `modules/social-moderation/` (`POST /api/social/reports`, `GET/PATCH /api/admin/moderation/reports*`, `PATCH /posts/:postId`, `PATCH /comments/:commentId`, `GET /audit-logs`), explicit-only report transitions with deterministic locks & rollback-safe atomic audit writes, SQL visibility enforcement across feeds/search/`postsCount`/`commentsCount`/likes/comments, and placeholder-free comment thread deletion/removal.
 - **Phase 7.3 Frontend Changes (Complete):** Shared `moderationService` + `socialService.submitReport` + conditional `getAdminNavItems(user)` navigation guard, Student `ReportDialog.jsx` integrated in `PostCard.jsx` & `EditableCommentBody.jsx`, placeholder-free optimistic thread deletion in `socialSlice.js` + `CommentSection.jsx`, Admin `ModerationQueuePage.jsx`, `ReportDetailModal.jsx`, and read-only `ModerationAuditLogsView.jsx` gated by `role === 'ADMIN' && canModerateSocial === true`.
+- **Phase 7.4 Hardening & Regression Verification (Complete):** Verified end-to-end moderation lifecycle (`PENDING -> UNDER_REVIEW -> RESOLVED_ACTION_TAKEN | DISMISSED`), content state machine (`ACTIVE | HIDDEN | REMOVED`), placeholder-free parent/reply thread deletion & audit snapshot preservation across `TRUNCATE ... CASCADE`, 3-identity RBAC + live `canModerateSocial` revocation, enrollment/archived-subject access boundaries, and closed hidden/removed reply probing (`404` before depth `400` check) plus SQL defense-in-depth `moderation_status = 'ACTIVE'` write guards (`social.phase7-4-moderation-hardening.test.js`, `26` backend files / `144` tests; `27` frontend files / `152` tests; `3` Vite builds; Playwright E2E deferred to Phase 8.1).
 - **Out of Scope:** Subject purge (`Decision E`), auto-hide on report counts, auto-resolving reports on direct content moderation (`Decision C`), notifications/WebSockets, user-to-user blocking.
 
 ---

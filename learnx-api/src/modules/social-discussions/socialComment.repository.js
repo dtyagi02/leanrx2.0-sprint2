@@ -168,6 +168,7 @@ export async function updateCommentBodyById(commentPgId, body, { executor } = {}
       SET body = $2
       WHERE id = $1::uuid
         AND deleted_at IS NULL
+        AND moderation_status = 'ACTIVE'::content_moderation_status
     `,
     [commentPgId, String(body).trim()]
   );

@@ -1,6 +1,6 @@
 # LearnX Social Development — Phase 7 Moderation Authorization Matrix
 
-**Status:** Phase 7.2 Backend Implemented & Verified (Single Designated Social Moderator Policy)
+**Status:** Phase 7 Complete (P7.2–P7.4 Verified — Single Designated Social Moderator Policy & Live Capability Enforcement)
 
 ---
 
@@ -57,4 +57,4 @@ Or via controlled SQL inside `BEGIN; ... COMMIT;` after verifying `role = 'ADMIN
 3. **Deleted Content (`deleted_at IS NOT NULL`) & Comment Threads:** Students receive `404` on `/api/social/reports` (checked **after** `SUBJECT` enrollment `403` so unenrolled users cannot enumerate IDs). Under Phase 7 approved policy, author soft-deletion (`soft_delete_discussion_comment_thread`) and moderator permanent removal (`trg_comments_cascade_parent_removal`) cascade through reply threads and hide entire comment threads without `[deleted]` or `[removed]` placeholders while retaining DB records for moderation audit (`GET /api/admin/moderation/reports/:reportId` and `/audit-logs`).
 4. **Archived Subjects (`is_archived = TRUE`):** Enrolled students keep `200` read and `201` reporting access; new posts/comments/replies/likes still fail `409`. Subject archival remains the sole retirement workflow (no subject purge endpoint). Moderators can hide/remove/restore or review reports regardless of subject archival status.
 5. **Unenrolled Students:** Never receive report existence, target title/body, or count discrepancies on `SUBJECT` posts (`403` before `404` on `/posts/:id`, `/comments`, `/like`, `/reports`, and SQL CTE filtering on feeds/counts).
-6. **Concurrent Moderator Actions:** Serialized via `withPgTransaction()` row locking (`FOR UPDATE` in `subjects -> posts -> comments -> reports` order) + optional `expectedReportStatus` / `expectedModerationStatus` optimistic concurrency guard (`409` on mismatch), guaranteeing Moderator A and Moderator B cannot silently overwrite each other.
+6. **Concurrent Moderator Actions & Privilege Escalation Protection:** Serialized via `withPgTransaction()` row locking (`FOR UPDATE` in `subjects -> posts -> comments -> reports` order) + optional `expectedReportStatus` / `expectedModerationStatus` optimistic concurrency guard (`409` on mismatch), guaranteeing Moderator A and Moderator B cannot silently overwrite each other. Phase 7.4 regression tests (`social.phase7-4-moderation-hardening.test.js`) verify that client registration/profile payloads and headers cannot escalate `role` or `canModerateSocial`, live mid-session revocation immediately takes effect (`403`), and reply-depth checks cannot be used to probe hidden or removed comment threads (`404`).

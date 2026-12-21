@@ -283,6 +283,7 @@ export async function updatePostById(
         SET ${assignments.join(', ')}
         WHERE id = $1::uuid
           AND deleted_at IS NULL
+          AND moderation_status = 'ACTIVE'::content_moderation_status
       `,
       params
     );

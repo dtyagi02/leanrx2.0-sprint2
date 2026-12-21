@@ -1,10 +1,18 @@
 # LearnX Social Development — Phase 7 Moderation Test Strategy
 
-**Status:** Phase 7.0 Planned Test Matrix (Not Implemented)
+**Status:** Phase 7.4 Verified Test Matrix (Backend & Frontend Suites Passing; Playwright E2E Scheduled for Phase 8.1)
 
 ---
 
-## 1. Backend Integration & Database Constraint Tests (`learnx-api/tests/social.phase7-moderation-security.test.js`)
+## 1. Backend Integration & Database Constraint Tests
+
+Implemented across three dedicated Phase 7 suites plus all LMS & Social Phases 0–6 suites (`learnx-api`, verified `26` files / `144` tests passing on PostgreSQL):
+
+- **`learnx-api/tests/social.phase7-1-moderation-db.test.js` (`7` tests):** Migration `0010` schema, constraints, single-moderator DB invariants, parent-reply `REMOVED` cascade (`trg_comments_cascade_parent_removal`), `REMOVE_CONTENT` terminal trigger (`prevent_removed_content_reactivation`), `moderation_audit_logs` append-only immutability trigger (`trg_moderation_audit_logs_immutable`), zero-FK survival across `users` deletion, and non-superuser least-privilege role verification (note: local dev/test uses `postgres` superuser; production requires non-superuser DB role with `SELECT, INSERT` only on `moderation_audit_logs`).
+- **`learnx-api/tests/social.phase7-2-moderation-api.test.js` (`4` tests):** Single moderator assignment CLI (`configureSocialModerator`) & live `requireModerationCapability()` guards, student reporting validation/self-report `400`/duplicate open `409`/post-resolution reopen `201`/enrollment-before-existence `403`/`404`/rate-limiter, filtered paginated queue + transitions + concurrent `FOR UPDATE` / optimistic `409` + atomic audit rollback, and visibility exclusion across `general`, `following`, `subject`, `author`, `?q=`, likes, comments, replies, and GraphQL.
+- **`learnx-api/tests/social.phase7-4-moderation-hardening.test.js` (`3` tests):** Self-promotion payload/header/profile rejection & live mid-session moderator revocation, multi-report explicit independence & closed-report/reopen transition rejections, hidden/removed reply probing returning `404` before depth `400`, repeated `REMOVE_CONTENT` `409` & repeated author `DELETE` `404` idempotency, archived-subject `COMPLETED` enrollment reporting vs unenrolled `403`, and `moderation_audit_logs` snapshot survival after `TRUNCATE ... CASCADE`.
+
+Planned Phase 7.0 reference checklist retained below:
 
 1. **Report Creation, Validation & Abuse Rules:**
    - Students report active `GENERAL` & enrolled `SUBJECT` posts, top-level comments, and 1-level replies (`201`).
@@ -32,13 +40,18 @@
 
 ---
 
-## 2. Frontend RTL Tests (`learnx-mfe`)
+## 2. Frontend RTL Tests (`learnx-mfe`, verified `27` files / `152` tests passing; `3` Vite builds passing)
+- **Shared Services:** `socialService.test.js` (`8` tests), `moderationService.test.js` (`3` tests).
+- **`apps/student`:** `ReportDialog.jsx` (`ReportDialog.test.jsx` `3` tests; `PostDetailPage.test.jsx` `3` tests; `CommunityAndDiscussions.test.jsx` `5` tests; `PostFeeds.test.jsx` `4` tests; `PostLikes.test.jsx` `4` tests; `StudentProfilePage.test.jsx` `6` tests) — report modal validation, `409`/`403`/`404` handling, hidden report trigger on own posts, placeholder-free optimistic thread deletion, and feed/profile count synchronization.
+- **`apps/admin` (`ModerationQueuePage.test.jsx` `7` tests):** Conditional `Moderation` nav & `/moderation` route guard (`role === 'ADMIN' && canModerateSocial === true`), queue filters & keyset pagination, detail modal + audit history, mandatory reason validation, destructive `Remove` confirmation, optimistic status conflict recovery, and hiding `Restore` on `REMOVED` content.
+
+Planned RTL notes:
 - **`ReportDialog.jsx` (`PostDetailPage.test.jsx` / `CommunityAndDiscussions.test.jsx`):** Open report modal, validate reasons/details, submit `POST /api/social/reports`, verify `409` duplicate error handling and own-post self-report button hidden.
 - **`ModerationQueuePage.test.jsx` (`apps/admin`):** Filter queue by status/type/reason/date, open detail modal, enforce mandatory reason before `Hide`/`Restore`/`Remove`/`Dismiss`, confirmation step on destructive `Remove`, render `403` permission-denied state when `!canModerateSocial`, display audit history and pagination, `ApiErrorState` / `EmptyState`.
 
 ---
 
-## 3. Real-Browser Playwright E2E Journey (`learnx-mfe/e2e/learnx-e2e.spec.js`)
+## 3. Real-Browser Playwright E2E Journey (`learnx-mfe/e2e/learnx-e2e.spec.js` — Deferred to Phase 8.1)
 1. Enrolled Student reports an inappropriate post (`POST /api/social/reports`) — confirm post remains visible before moderation.
 2. Authorized Moderator logs into Admin (`/admin/moderation`), inspects report across subject boundary, hides post (`Hide` with reason) -> student reloads Community/Profile/PostDetail verifying post is absent and `postsCount` decreased; unenrolled Student B still gets `403` on subject post URL.
 3. Moderator restores hidden post -> student verifies visibility returns cleanly.
