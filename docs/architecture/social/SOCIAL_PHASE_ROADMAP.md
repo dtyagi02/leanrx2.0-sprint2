@@ -10,7 +10,7 @@ flowchart LR
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
   P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(Phase 7.0 Design Complete - 0010 Planned)"]
-  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Not Started)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Preflight Complete - Blocked on P7)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
@@ -92,8 +92,9 @@ flowchart LR
 
 ---
 
-## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance
+## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PREFLIGHT COMPLETE (BLOCKED ON PHASE 7)**
 - **Dependencies:** Social Phases 2–7.
+- **Preflight Artifacts:** [`SOCIAL_PHASE8_PREFLIGHT_REPORT.md`](./SOCIAL_PHASE8_PREFLIGHT_REPORT.md), [`SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md`](./SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md), [`SOCIAL_PHASE8_GAP_REGISTER.md`](./SOCIAL_PHASE8_GAP_REGISTER.md), [`SOCIAL_PHASE8_EXECUTION_PLAN.md`](./SOCIAL_PHASE8_EXECUTION_PLAN.md).
 - **Scope:** End-to-end verification across Host, Student, Admin MFEs, Express API, and PostgreSQL (`0001`–`0010`), query plan (`EXPLAIN ANALYZE`) validation, documentation alignment (`API_DOCUMENTATION.md`, `ARCHITECTURE.md`, `TESTING.md`), and production builds.
-- **Test Requirements:** Full backend Vitest, full frontend Vitest, all 3 Vite builds, existing LMS Playwright E2E + `social-e2e.spec.js`.
-- **Acceptance Criteria:** Zero regressions in LMS workflows and zero console/page/5xx errors across all student and admin E2E journeys.
+- **Test Requirements:** Full backend Vitest, full frontend Vitest, all 3 Vite builds, existing LMS Playwright E2E + expanded social E2E acceptance suite covering `S1`–`S15`, `A1`–`A10`, `X1`–`X8`.
+- **Acceptance Criteria:** Zero regressions in LMS workflows, zero `CRITICAL`/`HIGH` gaps, and zero console/page/5xx errors across all student and admin E2E journeys.
