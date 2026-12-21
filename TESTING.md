@@ -50,7 +50,22 @@ npm run test:e2e
 
 ---
 
-## 5. Known Constraints & Limitations
+## 5. Deterministic Archive Concurrency Test Strategy (`learnx-api`)
+
+`learnx-api/tests/social.phase3-posts-and-subject-archival.test.js` verifies PostgreSQL row-level serialization (`FOR UPDATE` vs `FOR SHARE`) without arbitrary sleep delays or mocks replacing database transactions:
+
+- **Session Identification & Lock Contention Proof:** `runArchiveVsWriterBarrier()` records the exact PostgreSQL backend PIDs (`SELECT pg_backend_pid()`) of both the Admin archival client and the concurrent Student writer client (`executor`). While the Admin transaction holds `FOR UPDATE` after updating `is_archived = TRUE`, an independent observer pool connection polls `pg_stat_activity` (every `10ms`, bounded by a `3000ms` timeout) until the writer session shows `state = 'active'`, `wait_event_type = 'Lock'`, and `pg_blocking_pids(writer_pid)` contains `archive_pid`.
+- **Safe Release & Failure Cleanup:** Only after observing actual PostgreSQL lock contention is `releaseArchiveCommit` resolved. A `try/finally` block unconditionally resolves the archive barrier, awaits `Promise.allSettled([archivePromise, writerPromise])`, and restores spies (`vi.restoreAllMocks()`) so failed assertions never leave open transactions or lingering locks.
+- **Covered Scenarios (Archive Wins -> `200` / Writer `409` + DB State Assertions):**
+  1. Concurrent archive and `SUBJECT` discussion creation (`POST /api/social/posts` blocked on `findByLegacyMongoIdForShare` -> `0` posts inserted).
+  2. Concurrent archive and `SUBJECT` discussion editing (`PATCH /api/social/posts/:postId` blocked on `findByIdForShare` -> `title`/`body` unchanged).
+  3. Concurrent archive and `SUBJECT` discussion deletion (`DELETE /api/social/posts/:postId` blocked on `findByIdForShare` -> `deleted_at`/`deleted_by` remain `NULL`).
+  4. Concurrent archive and student enrollment (`POST /api/enrollments` blocked on `findByIdForShare` -> `0` enrollment rows created).
+  5. Unbarriered simultaneous `Promise.all` burst combining archive, post create/edit/delete, and enrollment (zero deadlocks/`5xx`, strict post-archive DB invariants).
+
+---
+
+## 6. Known Constraints & Limitations
 
 - Local PostgreSQL (`16+` on `localhost:5432`) with both `learnx` and `learnx_test` databases must be running with `PGPASSWORD` configured in `learnx-api/.env` (or environment).
 - Google Chrome must be installed (`channel: 'chrome'`) if Playwright browser binaries were skipped via `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`.

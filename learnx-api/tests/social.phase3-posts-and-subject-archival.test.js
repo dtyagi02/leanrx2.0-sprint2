@@ -501,11 +501,60 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
     function createDeferred() {
       let resolve;
       let reject;
+      let settled = false;
       const promise = new Promise((res, rej) => {
-        resolve = res;
-        reject = rej;
+        resolve = (val) => {
+          if (!settled) {
+            settled = true;
+            res(val);
+          }
+        };
+        reject = (err) => {
+          if (!settled) {
+            settled = true;
+            rej(err);
+          }
+        };
       });
       return { promise, resolve, reject };
+    }
+
+    async function waitForWriterLockWait({ writerPid, archivePid, timeoutMs = 3000 }) {
+      const pool = getPgPool();
+      const deadline = Date.now() + timeoutMs;
+
+      while (Date.now() < deadline) {
+        const res = await pool.query(
+          `
+            SELECT
+              pid,
+              state,
+              wait_event_type AS "waitEventType",
+              wait_event AS "waitEvent",
+              pg_blocking_pids(pid) AS "blockingPids"
+            FROM pg_stat_activity
+            WHERE pid = $1::int
+          `,
+          [writerPid]
+        );
+
+        const session = res.rows[0];
+        if (
+          session &&
+          session.state === 'active' &&
+          session.waitEventType === 'Lock' &&
+          Array.isArray(session.blockingPids) &&
+          session.blockingPids.includes(archivePid)
+        ) {
+          return session;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
+      throw new Error(
+        `Timed out after ${timeoutMs}ms waiting for PostgreSQL lock contention (writerPid=${writerPid}, archivePid=${archivePid})`
+      );
     }
 
     async function runArchiveVsWriterBarrier({ lockMethodName, runArchive, runWriter }) {
@@ -516,7 +565,15 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
       const writerEnteredLock = createDeferred();
       const releaseArchiveCommit = createDeferred();
 
+      let archivePid = null;
+      let writerPid = null;
+      let archivePromise = null;
+      let writerPromise = null;
+
       vi.spyOn(subjectRepository, 'setArchivedById').mockImplementationOnce(async (...args) => {
+        const options = args[2] || {};
+        const pidRes = await options.executor.query('SELECT pg_backend_pid() AS pid');
+        archivePid = pidRes.rows[0].pid;
         const result = await origSetArchivedById(...args);
         archiveLockHeld.resolve();
         await releaseArchiveCommit.promise;
@@ -524,22 +581,60 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
       });
 
       vi.spyOn(subjectRepository, lockMethodName).mockImplementationOnce(async (...args) => {
+        const options = args[1] || {};
+        const pidRes = await options.executor.query('SELECT pg_backend_pid() AS pid');
+        writerPid = pidRes.rows[0].pid;
         writerEnteredLock.resolve();
         return origLockReader(...args);
       });
 
-      const archivePromise = Promise.resolve().then(() => runArchive());
-      await archiveLockHeld.promise;
+      try {
+        archivePromise = Promise.resolve()
+          .then(() => runArchive())
+          .finally(() => {
+            archiveLockHeld.reject(
+              new Error('Archive request settled before holding FOR UPDATE subject lock')
+            );
+          });
 
-      const writerPromise = Promise.resolve().then(() => runWriter());
-      await writerEnteredLock.promise;
+        await archiveLockHeld.promise;
 
-      // Give the concurrent writer's PostgreSQL query time to block on subjects FOR UPDATE.
-      await new Promise((r) => setTimeout(r, 40));
-      releaseArchiveCommit.resolve();
+        writerPromise = Promise.resolve()
+          .then(() => runWriter())
+          .finally(() => {
+            writerEnteredLock.reject(
+              new Error('Writer request settled before reaching FOR SHARE lock query')
+            );
+          });
 
-      const [archiveRes, writerRes] = await Promise.all([archivePromise, writerPromise]);
-      return { archiveRes, writerRes };
+        await writerEnteredLock.promise;
+
+        if (!writerPid || !archivePid || writerPid === archivePid) {
+          throw new Error(
+            `Expected distinct PostgreSQL backend PIDs (writerPid=${writerPid}, archivePid=${archivePid})`
+          );
+        }
+
+        const lockObservation = await waitForWriterLockWait({ writerPid, archivePid });
+        releaseArchiveCommit.resolve();
+
+        const [archiveRes, writerRes] = await Promise.all([archivePromise, writerPromise]);
+        return {
+          archiveRes,
+          writerRes,
+          lockObservation: {
+            archivePid,
+            writerPid,
+            waitEventType: lockObservation.waitEventType,
+            waitEvent: lockObservation.waitEvent,
+            blockingPids: lockObservation.blockingPids,
+          },
+        };
+      } finally {
+        releaseArchiveCommit.resolve();
+        await Promise.allSettled([archivePromise, writerPromise].filter(Boolean));
+        vi.restoreAllMocks();
+      }
     }
 
     it('serializes concurrent archive and discussion creation so archive wins with 409', async () => {
@@ -555,7 +650,7 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
       const sub = (await adminAgent.post('/api/subjects').send({ name: 'Concurrent Create Sub' })).body;
       expect((await studentAgent.post('/api/enrollments').send({ subjectId: sub.id })).status).toBe(201);
 
-      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+      const { archiveRes, writerRes, lockObservation } = await runArchiveVsWriterBarrier({
         lockMethodName: 'findByLegacyMongoIdForShare',
         runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
         runWriter: () =>
@@ -567,9 +662,20 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
           }),
       });
 
+      expect(lockObservation.writerPid).not.toBe(lockObservation.archivePid);
+      expect(lockObservation.waitEventType).toBe('Lock');
+      expect(lockObservation.blockingPids).toContain(lockObservation.archivePid);
       expect(archiveRes.status).toBe(200);
       expect(archiveRes.body.isArchived).toBe(true);
       expect(writerRes.status).toBe(409);
+
+      const subRow = (
+        await getPgPool().query(
+          'SELECT is_archived FROM subjects WHERE legacy_mongo_id = $1',
+          [sub.id]
+        )
+      ).rows[0];
+      expect(subRow.is_archived).toBe(true);
 
       const countRes = await getPgPool().query(
         `
@@ -604,7 +710,7 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
         })
       ).body;
 
-      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+      const { archiveRes, writerRes, lockObservation } = await runArchiveVsWriterBarrier({
         lockMethodName: 'findByIdForShare',
         runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
         runWriter: () =>
@@ -614,8 +720,19 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
           }),
       });
 
+      expect(lockObservation.writerPid).not.toBe(lockObservation.archivePid);
+      expect(lockObservation.waitEventType).toBe('Lock');
+      expect(lockObservation.blockingPids).toContain(lockObservation.archivePid);
       expect(archiveRes.status).toBe(200);
       expect(writerRes.status).toBe(409);
+
+      const subRow = (
+        await getPgPool().query(
+          'SELECT is_archived FROM subjects WHERE legacy_mongo_id = $1',
+          [sub.id]
+        )
+      ).rows[0];
+      expect(subRow.is_archived).toBe(true);
 
       const rowRes = await getPgPool().query(
         'SELECT title, body FROM discussion_posts WHERE id = $1::uuid',
@@ -648,14 +765,25 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
         })
       ).body;
 
-      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+      const { archiveRes, writerRes, lockObservation } = await runArchiveVsWriterBarrier({
         lockMethodName: 'findByIdForShare',
         runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
         runWriter: () => studentAgent.delete(`/api/social/posts/${post.id}`),
       });
 
+      expect(lockObservation.writerPid).not.toBe(lockObservation.archivePid);
+      expect(lockObservation.waitEventType).toBe('Lock');
+      expect(lockObservation.blockingPids).toContain(lockObservation.archivePid);
       expect(archiveRes.status).toBe(200);
       expect(writerRes.status).toBe(409);
+
+      const subRow = (
+        await getPgPool().query(
+          'SELECT is_archived FROM subjects WHERE legacy_mongo_id = $1',
+          [sub.id]
+        )
+      ).rows[0];
+      expect(subRow.is_archived).toBe(true);
 
       const rowRes = await getPgPool().query(
         'SELECT deleted_at, deleted_by FROM discussion_posts WHERE id = $1::uuid',
@@ -679,15 +807,26 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
 
       const sub = (await adminAgent.post('/api/subjects').send({ name: 'Concurrent Enroll Sub' })).body;
 
-      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+      const { archiveRes, writerRes, lockObservation } = await runArchiveVsWriterBarrier({
         lockMethodName: 'findByIdForShare',
         runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
         runWriter: () => studentAgent.post('/api/enrollments').send({ subjectId: sub.id }),
       });
 
+      expect(lockObservation.writerPid).not.toBe(lockObservation.archivePid);
+      expect(lockObservation.waitEventType).toBe('Lock');
+      expect(lockObservation.blockingPids).toContain(lockObservation.archivePid);
       expect(archiveRes.status).toBe(200);
       expect(archiveRes.body.isArchived).toBe(true);
       expect(writerRes.status).toBe(409);
+
+      const subRow = (
+        await getPgPool().query(
+          'SELECT is_archived FROM subjects WHERE legacy_mongo_id = $1',
+          [sub.id]
+        )
+      ).rows[0];
+      expect(subRow.is_archived).toBe(true);
 
       const countRes = await getPgPool().query(
         `
