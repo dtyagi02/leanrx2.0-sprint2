@@ -15,7 +15,9 @@ export async function createDiscussionPost({ viewerPgId, scope, subjectId, title
     let subjectPgId = null;
 
     if (scope === DISCUSSION_SCOPES.SUBJECT) {
-      const subject = await subjectRepository.findByLegacyMongoId(subjectId, { executor: client });
+      const subject = await subjectRepository.findByLegacyMongoIdForShare(subjectId, {
+        executor: client,
+      });
       if (!subject) {
         throw notFound(`Subject ${subjectId} not found`);
       }
@@ -90,7 +92,10 @@ export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjec
 }
 
 /**
- * Loads a post and applies the deterministic evaluation sequence:
+ * Loads a post and applies the deterministic evaluation sequence.
+ * When `mutating: true`, locks in strict deadlock-free order:
+ * `subjects(id) FOR SHARE` (for SUBJECT posts) -> `discussion_posts(id) FOR UPDATE`,
+ * then re-reads fresh committed post and subject archival state before evaluating:
  * 1. Post lookup -> 404
  * 2. If SUBJECT scoped, verify eligible enrollment -> 403 (before deleted check)
  * 3. Active post check (deleted_at IS NULL) -> 404
@@ -98,16 +103,39 @@ export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjec
  * 5. If mutating, verify author ownership -> 403
  */
 async function resolveAuthorizedPost({ postId, viewerPgId, mutating = false, executor }) {
-  const post = await socialDiscussionRepository.findPostWithSubjectById(postId, { executor });
-  if (!post) {
+  const initialPost = await socialDiscussionRepository.findPostWithSubjectById(postId, {
+    executor,
+  });
+  if (!initialPost) {
     throw notFound('Post not found');
+  }
+
+  let lockedSubject = null;
+  let post = initialPost;
+
+  if (mutating) {
+    if (initialPost.scope === DISCUSSION_SCOPES.SUBJECT && initialPost.subjectId) {
+      lockedSubject = await subjectRepository.findByIdForShare(initialPost.subjectId, {
+        executor,
+      });
+    }
+    const lockedPostId = await socialDiscussionRepository.lockPostByIdForUpdate(postId, {
+      executor,
+    });
+    if (!lockedPostId) {
+      throw notFound('Post not found');
+    }
+    post = await socialDiscussionRepository.findPostWithSubjectById(postId, { executor });
+    if (!post) {
+      throw notFound('Post not found');
+    }
   }
 
   if (post.scope === DISCUSSION_SCOPES.SUBJECT) {
     await assertSubjectDiscussionAccess({
       studentPgId: viewerPgId,
       subjectPgId: post.subjectId,
-      subject: {
+      subject: lockedSubject ?? {
         id: post.subjectId,
         isArchived: post.subjectIsArchived,
       },
@@ -121,7 +149,8 @@ async function resolveAuthorizedPost({ postId, viewerPgId, mutating = false, exe
   }
 
   if (mutating) {
-    if (post.scope === DISCUSSION_SCOPES.SUBJECT && post.subjectIsArchived) {
+    const isArchived = lockedSubject ? lockedSubject.isArchived : post.subjectIsArchived;
+    if (post.scope === DISCUSSION_SCOPES.SUBJECT && isArchived) {
       throw conflict('This subject is archived and discussions are read-only');
     }
     if (post.authorId !== viewerPgId) {

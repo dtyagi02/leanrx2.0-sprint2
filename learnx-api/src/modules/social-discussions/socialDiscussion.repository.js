@@ -73,6 +73,16 @@ export async function createPost(
   }
 }
 
+export async function lockPostByIdForUpdate(postPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    'SELECT id FROM discussion_posts WHERE id = $1::uuid LIMIT 1 FOR UPDATE',
+    [postPgId]
+  );
+  return result.rows[0]?.id ?? null;
+}
+
 export async function findPostWithSubjectById(postPgId, { executor } = {}) {
   assertUuid(postPgId, 'postId');
   const db = resolvePgExecutor(executor);
@@ -179,6 +189,7 @@ export async function softDeletePostById(postPgId, deletedByPgId, { executor } =
 export const socialDiscussionRepository = {
   findEligibleEnrollment,
   createPost,
+  lockPostByIdForUpdate,
   findPostWithSubjectById,
   listPostsByFeed,
   updatePostById,

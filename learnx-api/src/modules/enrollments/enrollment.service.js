@@ -73,7 +73,9 @@ export async function enrollStudent(studentExternalId, subjectExternalId) {
   }
 
   const enrollment = await withPgTransaction(async (client) => {
-    const currentSubject = await subjectRepository.findById(subject.id, { executor: client });
+    const currentSubject = await subjectRepository.findByIdForShare(subject.id, {
+      executor: client,
+    });
     if (!currentSubject) {
       throw notFound(`Subject ${subjectExternalId} not found`);
     }

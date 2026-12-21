@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { closePgPool, getPgPool } from '../src/config/postgres.js';
 import { ROLES } from '../src/modules/identity/identity.constants.js';
@@ -19,6 +19,10 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
     await getPgPool().query('TRUNCATE TABLE discussion_posts CASCADE');
     await getPgPool().query('TRUNCATE TABLE subjects CASCADE');
     await clearPgUsers();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -490,6 +494,302 @@ describe('Social Phase 3: Community Posts, Subject Discussions & Subject Archiva
       expect(new Date(updated.rows[0].updated_at).getTime()).toBeGreaterThan(
         new Date(inserted.rows[0].updated_at).getTime()
       );
+    });
+  });
+
+  describe('Archive Concurrency & PostgreSQL Row-Level Serialization', () => {
+    function createDeferred() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    async function runArchiveVsWriterBarrier({ lockMethodName, runArchive, runWriter }) {
+      const origSetArchivedById = subjectRepository.setArchivedById;
+      const origLockReader = subjectRepository[lockMethodName];
+
+      const archiveLockHeld = createDeferred();
+      const writerEnteredLock = createDeferred();
+      const releaseArchiveCommit = createDeferred();
+
+      vi.spyOn(subjectRepository, 'setArchivedById').mockImplementationOnce(async (...args) => {
+        const result = await origSetArchivedById(...args);
+        archiveLockHeld.resolve();
+        await releaseArchiveCommit.promise;
+        return result;
+      });
+
+      vi.spyOn(subjectRepository, lockMethodName).mockImplementationOnce(async (...args) => {
+        writerEnteredLock.resolve();
+        return origLockReader(...args);
+      });
+
+      const archivePromise = Promise.resolve().then(() => runArchive());
+      await archiveLockHeld.promise;
+
+      const writerPromise = Promise.resolve().then(() => runWriter());
+      await writerEnteredLock.promise;
+
+      // Give the concurrent writer's PostgreSQL query time to block on subjects FOR UPDATE.
+      await new Promise((r) => setTimeout(r, 40));
+      releaseArchiveCommit.resolve();
+
+      const [archiveRes, writerRes] = await Promise.all([archivePromise, writerPromise]);
+      return { archiveRes, writerRes };
+    }
+
+    it('serializes concurrent archive and discussion creation so archive wins with 409', async () => {
+      const { agent: adminAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_create_admin',
+        role: ROLES.ADMIN,
+      });
+      const { agent: studentAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_create_stu',
+        role: ROLES.STUDENT,
+      });
+
+      const sub = (await adminAgent.post('/api/subjects').send({ name: 'Concurrent Create Sub' })).body;
+      expect((await studentAgent.post('/api/enrollments').send({ subjectId: sub.id })).status).toBe(201);
+
+      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+        lockMethodName: 'findByLegacyMongoIdForShare',
+        runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
+        runWriter: () =>
+          studentAgent.post('/api/social/posts').send({
+            scope: 'SUBJECT',
+            subjectId: sub.id,
+            title: 'Race Post',
+            body: 'Should fail once archive commits',
+          }),
+      });
+
+      expect(archiveRes.status).toBe(200);
+      expect(archiveRes.body.isArchived).toBe(true);
+      expect(writerRes.status).toBe(409);
+
+      const countRes = await getPgPool().query(
+        `
+          SELECT COUNT(*)::int AS count
+          FROM discussion_posts dp
+          INNER JOIN subjects s ON s.id = dp.subject_id
+          WHERE s.legacy_mongo_id = $1
+        `,
+        [sub.id]
+      );
+      expect(countRes.rows[0].count).toBe(0);
+    });
+
+    it('serializes concurrent archive and discussion editing so archive wins with 409', async () => {
+      const { agent: adminAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_edit_admin',
+        role: ROLES.ADMIN,
+      });
+      const { agent: studentAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_edit_stu',
+        role: ROLES.STUDENT,
+      });
+
+      const sub = (await adminAgent.post('/api/subjects').send({ name: 'Concurrent Edit Sub' })).body;
+      expect((await studentAgent.post('/api/enrollments').send({ subjectId: sub.id })).status).toBe(201);
+      const post = (
+        await studentAgent.post('/api/social/posts').send({
+          scope: 'SUBJECT',
+          subjectId: sub.id,
+          title: 'Original Immutable Title',
+          body: 'Original Immutable Body',
+        })
+      ).body;
+
+      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+        lockMethodName: 'findByIdForShare',
+        runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
+        runWriter: () =>
+          studentAgent.patch(`/api/social/posts/${post.id}`).send({
+            title: 'Concurrent Tampered Title',
+            body: 'Concurrent Tampered Body',
+          }),
+      });
+
+      expect(archiveRes.status).toBe(200);
+      expect(writerRes.status).toBe(409);
+
+      const rowRes = await getPgPool().query(
+        'SELECT title, body FROM discussion_posts WHERE id = $1::uuid',
+        [post.id]
+      );
+      expect(rowRes.rows[0]).toEqual({
+        title: 'Original Immutable Title',
+        body: 'Original Immutable Body',
+      });
+    });
+
+    it('serializes concurrent archive and discussion deletion so archive wins with 409', async () => {
+      const { agent: adminAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_del_admin',
+        role: ROLES.ADMIN,
+      });
+      const { agent: studentAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_del_stu',
+        role: ROLES.STUDENT,
+      });
+
+      const sub = (await adminAgent.post('/api/subjects').send({ name: 'Concurrent Delete Sub' })).body;
+      expect((await studentAgent.post('/api/enrollments').send({ subjectId: sub.id })).status).toBe(201);
+      const post = (
+        await studentAgent.post('/api/social/posts').send({
+          scope: 'SUBJECT',
+          subjectId: sub.id,
+          title: 'Preserved Post',
+          body: 'Should not be soft-deleted after archive wins',
+        })
+      ).body;
+
+      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+        lockMethodName: 'findByIdForShare',
+        runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
+        runWriter: () => studentAgent.delete(`/api/social/posts/${post.id}`),
+      });
+
+      expect(archiveRes.status).toBe(200);
+      expect(writerRes.status).toBe(409);
+
+      const rowRes = await getPgPool().query(
+        'SELECT deleted_at, deleted_by FROM discussion_posts WHERE id = $1::uuid',
+        [post.id]
+      );
+      expect(rowRes.rows[0]).toEqual({
+        deleted_at: null,
+        deleted_by: null,
+      });
+    });
+
+    it('serializes concurrent archive and enrollment creation so archive wins with 409', async () => {
+      const { agent: adminAgent } = await createAuthenticatedAgent(app, {
+        username: 'conc_enroll_admin',
+        role: ROLES.ADMIN,
+      });
+      const { agent: studentAgent, user: student } = await createAuthenticatedAgent(app, {
+        username: 'conc_enroll_stu',
+        role: ROLES.STUDENT,
+      });
+
+      const sub = (await adminAgent.post('/api/subjects').send({ name: 'Concurrent Enroll Sub' })).body;
+
+      const { archiveRes, writerRes } = await runArchiveVsWriterBarrier({
+        lockMethodName: 'findByIdForShare',
+        runArchive: () => adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
+        runWriter: () => studentAgent.post('/api/enrollments').send({ subjectId: sub.id }),
+      });
+
+      expect(archiveRes.status).toBe(200);
+      expect(archiveRes.body.isArchived).toBe(true);
+      expect(writerRes.status).toBe(409);
+
+      const countRes = await getPgPool().query(
+        `
+          SELECT COUNT(*)::int AS count
+          FROM enrollments e
+          INNER JOIN subjects s ON s.id = e.subject_id
+          WHERE e.student_id = $1::uuid
+            AND s.legacy_mongo_id = $2
+        `,
+        [student.pgId, sub.id]
+      );
+      expect(countRes.rows[0].count).toBe(0);
+    });
+
+    it('handles unbarriered simultaneous Promise.all archival, discussion writes, and enrollments without deadlocks or post-archive leaks', async () => {
+      const { agent: adminAgent } = await createAuthenticatedAgent(app, {
+        username: 'burst_admin',
+        role: ROLES.ADMIN,
+      });
+      const { agent: enrolledAgent } = await createAuthenticatedAgent(app, {
+        username: 'burst_enrolled',
+        role: ROLES.STUDENT,
+      });
+      const { agent: newcomerAgent, user: newcomer } = await createAuthenticatedAgent(app, {
+        username: 'burst_newcomer',
+        role: ROLES.STUDENT,
+      });
+
+      const sub = (await adminAgent.post('/api/subjects').send({ name: 'Burst Race Sub' })).body;
+      expect((await enrolledAgent.post('/api/enrollments').send({ subjectId: sub.id })).status).toBe(201);
+
+      const editTarget = (
+        await enrolledAgent.post('/api/social/posts').send({
+          scope: 'SUBJECT',
+          subjectId: sub.id,
+          title: 'Initial Burst Edit',
+          body: 'Initial body',
+        })
+      ).body;
+      const deleteTarget = (
+        await enrolledAgent.post('/api/social/posts').send({
+          scope: 'SUBJECT',
+          subjectId: sub.id,
+          title: 'Initial Burst Delete',
+          body: 'Initial body',
+        })
+      ).body;
+
+      const [archiveRes, createRes, editRes, deleteRes, enrollRes] = await Promise.all([
+        adminAgent.patch(`/api/admin/subjects/${sub.id}/archive`).send({ archived: true }),
+        enrolledAgent.post('/api/social/posts').send({
+          scope: 'SUBJECT',
+          subjectId: sub.id,
+          title: 'Burst Created Post',
+          body: 'Body',
+        }),
+        enrolledAgent.patch(`/api/social/posts/${editTarget.id}`).send({ title: 'Burst Updated' }),
+        enrolledAgent.delete(`/api/social/posts/${deleteTarget.id}`),
+        newcomerAgent.post('/api/enrollments').send({ subjectId: sub.id }),
+      ]);
+
+      expect(archiveRes.status).toBe(200);
+      expect([201, 409]).toContain(createRes.status);
+      expect([200, 409]).toContain(editRes.status);
+      expect([200, 409]).toContain(deleteRes.status);
+      expect([201, 409]).toContain(enrollRes.status);
+
+      const subRow = (
+        await getPgPool().query(
+          'SELECT id, is_archived, archived_at FROM subjects WHERE legacy_mongo_id = $1',
+          [sub.id]
+        )
+      ).rows[0];
+      expect(subRow.is_archived).toBe(true);
+      expect(subRow.archived_at).not.toBeNull();
+
+      // Any enrollment/write that lost the lock must not exist in DB; any that won must precede or occur before archive release.
+      const newcomerEnrollment = await getPgPool().query(
+        'SELECT enrolled_at FROM enrollments WHERE student_id = $1::uuid AND subject_id = $2::uuid',
+        [newcomer.pgId, subRow.id]
+      );
+      if (enrollRes.status === 409) {
+        expect(newcomerEnrollment.rows).toHaveLength(0);
+      } else {
+        expect(newcomerEnrollment.rows).toHaveLength(1);
+      }
+
+      if (createRes.status === 409) {
+        const createdRows = await getPgPool().query(
+          "SELECT 1 FROM discussion_posts WHERE subject_id = $1::uuid AND title = 'Burst Created Post'",
+          [subRow.id]
+        );
+        expect(createdRows.rows).toHaveLength(0);
+      }
+
+      if (deleteRes.status === 409) {
+        const deletedRow = await getPgPool().query(
+          'SELECT deleted_at FROM discussion_posts WHERE id = $1::uuid',
+          [deleteTarget.id]
+        );
+        expect(deletedRow.rows[0].deleted_at).toBeNull();
+      }
     });
   });
 });

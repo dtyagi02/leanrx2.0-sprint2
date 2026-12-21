@@ -49,24 +49,39 @@ export async function createSubject(
   }
 }
 
-export async function findById(id, { executor } = {}) {
-  assertUuid(id, 'subjectId');
+async function findOneBy(whereClause, value, { executor, lockMode = null } = {}) {
   const db = resolvePgExecutor(executor);
+  const lockSql = lockMode === 'UPDATE' ? ' FOR UPDATE' : lockMode === 'SHARE' ? ' FOR SHARE' : '';
   const result = await db.query(
-    `SELECT ${SUBJECT_COLUMNS} FROM subjects WHERE id = $1 LIMIT 1`,
-    [id]
+    `SELECT ${SUBJECT_COLUMNS} FROM subjects WHERE ${whereClause} LIMIT 1${lockSql}`,
+    [value]
   );
   return mapSubjectRow(result.rows[0]);
 }
 
+export async function findById(id, { executor } = {}) {
+  assertUuid(id, 'subjectId');
+  return findOneBy('id = $1', id, { executor });
+}
+
+export async function findByIdForShare(id, { executor } = {}) {
+  assertUuid(id, 'subjectId');
+  return findOneBy('id = $1', id, { executor, lockMode: 'SHARE' });
+}
+
+export async function findByIdForUpdate(id, { executor } = {}) {
+  assertUuid(id, 'subjectId');
+  return findOneBy('id = $1', id, { executor, lockMode: 'UPDATE' });
+}
+
 export async function findByLegacyMongoId(legacyMongoId, { executor } = {}) {
   assertObjectId(legacyMongoId, 'subjectId');
-  const db = resolvePgExecutor(executor);
-  const result = await db.query(
-    `SELECT ${SUBJECT_COLUMNS} FROM subjects WHERE legacy_mongo_id = $1 LIMIT 1`,
-    [legacyMongoId]
-  );
-  return mapSubjectRow(result.rows[0]);
+  return findOneBy('legacy_mongo_id = $1', legacyMongoId, { executor });
+}
+
+export async function findByLegacyMongoIdForShare(legacyMongoId, { executor } = {}) {
+  assertObjectId(legacyMongoId, 'subjectId');
+  return findOneBy('legacy_mongo_id = $1', legacyMongoId, { executor, lockMode: 'SHARE' });
 }
 
 export async function findManyByLegacyMongoIds(legacyMongoIds, { executor } = {}) {
@@ -289,7 +304,10 @@ export async function insertBackfilled(
 export const subjectRepository = {
   createSubject,
   findById,
+  findByIdForShare,
+  findByIdForUpdate,
   findByLegacyMongoId,
+  findByLegacyMongoIdForShare,
   findManyByLegacyMongoIds,
   findManyByIds,
   findByNameCaseInsensitive,

@@ -2,7 +2,6 @@
 node_modules/
 
 # Environment & local secrets
-
 .env
 .env.*
 !.env.example

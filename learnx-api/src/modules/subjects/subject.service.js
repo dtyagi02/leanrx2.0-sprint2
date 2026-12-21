@@ -79,7 +79,13 @@ export async function setSubjectArchivedStatus(id, archived) {
   }
 
   const updated = await withPgTransaction(async (client) => {
-    const row = await subjectRepository.setArchivedById(existing.id, archived, {
+    const locked = await subjectRepository.findByIdForUpdate(existing.id, {
+      executor: client,
+    });
+    if (!locked) {
+      throw notFound(`Subject ${id} not found`);
+    }
+    const row = await subjectRepository.setArchivedById(locked.id, archived, {
       executor: client,
     });
     if (!row) {
