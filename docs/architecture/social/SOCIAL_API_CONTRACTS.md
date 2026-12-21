@@ -118,17 +118,22 @@
 ## 5. Comments & 1-Level Replies (`requireAuth`, `requireRole('STUDENT')`)
 
 ### `GET /api/social/posts/:postId/comments` & `POST /api/social/posts/:postId/comments`
-- **Auth / Authz:** Authenticated `STUDENT`, `!blocked`, `validateUuidParam('postId')`. Runs unified post lookup -> `SUBJECT` enrollment check (`403`) -> post active check (`404`). `POST` also verifies `!subject.is_archived` (`409`).
-- **`GET` Query & Response (`200`):** `limit` (`1..50`, default `20`), `cursor` (`{ createdAt, id }`, ascending `created_at ASC, id ASC`). Returns `{ items: [CommentThreadItem], nextCursor, hasNextPage }` with batched `replies[]`. Deleted/moderated parents with active replies return safe placeholder (`isDeleted: true`, `body: "[This comment was deleted]"` or `"[This comment was removed by moderation]"`, `author: null`, `canReply: false`).
-- **`POST` Body:** `{ body: string (1..2000), parentCommentId?: UUID | null }`.
-  - When `parentCommentId` is present: parent must exist in `postId` (`400 Parent comment does not belong to this post`), be active (`400 Cannot reply to a deleted comment`), and have `parent_comment_id IS NULL` (`400 Nested replies deeper than one level are not permitted`; reinforced by DB trigger `trg_comments_enforce_single_reply_depth`).
-  - **Response (`201`):** Created comment/reply object.
+- **Auth / Authz:** Authenticated `STUDENT`, `!blocked`, `validateUuidParam('postId')`. Runs unified post lookup -> `SUBJECT` enrollment check (`403`) -> post active check (`404`). `POST` also locks subject/post inside `withPgTransaction()` and verifies `!subject.is_archived` (`409`).
+- **`GET` Query & Response (`200`):** `limit` (`1..50`, default `20`), `cursor` (`{ createdAt, id }` encoding microsecond-exact PostgreSQL UTC timestamp + UUID, ascending `created_at ASC, id ASC`). Returns `{ items: [CommentThreadItem], nextCursor, hasNextPage }` with single-query batched `replies[]`. Deleted childless comments are omitted; deleted top-level parents with active replies return safe placeholder (`isDeleted: true`, `body: "[deleted]"`, `author: null`, `canReply: false`).
+- **`POST` Body:** `{ body: string (1..2000), parentCommentId?: UUID | null }` (`.strict()`). Rejects nested depth > 1 (`400 Nested replies deeper than one level are not permitted`), cross-post parents (`400`), or deleted parents (`400 Cannot reply to a deleted comment`).
+- **Response (`201`):** Created comment object (`{ id, postId, parentCommentId, author, body, isDeleted, isAuthor, canReply, replies, createdAt, updatedAt }`).
+
+### `POST /api/social/comments/:commentId/replies`
+- **Auth / Authz:** Authenticated `STUDENT`, `!blocked`, `validateUuidParam('commentId')`. Resolves parent comment + parent post + subject archival inside `withPgTransaction()` with `subjects (FOR SHARE) -> discussion_posts (FOR SHARE) -> discussion_comments (FOR SHARE)` locking order.
+- **Body (`createReplySchema` `.strict()`):** `{ body: string (1..2000) }`.
+- **Rules:** Enforces subject enrollment (`403`), active post (`404`), writable non-archived subject (`409`), top-level parent only (`parent_comment_id IS NULL`, else `400 Nested replies deeper than one level are not permitted`), and active parent (`deleted_at IS NULL`, else `400 Cannot reply to a deleted comment`).
+- **Response (`201`):** Created 1-level reply object (`canReply: false`).
 
 ### `PATCH /api/social/comments/:commentId` & `DELETE /api/social/comments/:commentId`
 - **Auth / Authz:** Authenticated `STUDENT`, `!blocked`, `validateUuidParam('commentId')`.
-- **Evaluation Order:** Load comment + parent post + subject archival -> if parent post `scope === 'SUBJECT'`, verify eligible enrollment (`403`) -> verify parent post active AND comment active (`404`) -> verify `!subject.is_archived` (`409`) -> verify `comment.author_id === req.user.pgId` (`403`).
-- **`PATCH` Body:** `{ body: string (1..2000) }` → `200` updated comment.
-- **`DELETE`:** Soft-deletes comment (`deleted_at = NOW(), deleted_by = req.user.pgId`) → `200 { id, postId, deleted: true, deletedAt }`.
+- **Evaluation Order (locked `subjects -> discussion_posts -> discussion_comments FOR UPDATE`):** Load comment + parent post + subject archival -> if parent post `scope === 'SUBJECT'`, verify eligible enrollment (`403`) -> verify parent post active AND comment active (`404`) -> verify `!subject.is_archived` (`409`) -> verify `comment.author_id === req.user.pgId` (`403`).
+- **`PATCH` Body:** `{ body: string (1..2000) }` (`.strict()`) -> `200` updated comment.
+- **`DELETE`:** Soft-deletes comment (`deleted_at = NOW(), deleted_by = req.user.pgId`) -> `200 { id, postId, deleted: true, deletedAt }`.
 
 ---
 

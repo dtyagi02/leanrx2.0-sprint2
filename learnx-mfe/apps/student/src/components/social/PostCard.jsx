@@ -182,6 +182,21 @@ export function PostCard({ post, onEdit, onDelete, linkToPost = true }) {
           <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {post.body}
           </p>
+          <div>
+            {linkToPost ? (
+              <Link
+                to={`/student/posts/${post.id}`}
+                className="muted"
+                style={{ fontSize: '0.88rem', textDecoration: 'none' }}
+              >
+                {post.commentsCount ?? 0} {post.commentsCount === 1 ? 'comment' : 'comments'}
+              </Link>
+            ) : (
+              <span className="muted" style={{ fontSize: '0.88rem' }}>
+                {post.commentsCount ?? 0} {post.commentsCount === 1 ? 'comment' : 'comments'}
+              </span>
+            )}
+          </div>
         </div>
       )}
 

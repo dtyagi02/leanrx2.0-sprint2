@@ -85,7 +85,10 @@ export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjec
     items: pageRows.map((row) => toPostResponse(row, viewerPgId)),
     nextCursor:
       hasNextPage && last
-        ? encodeChronologicalCursor({ createdAt: last.createdAt, id: last.id })
+        ? encodeChronologicalCursor({
+            createdAt: last.cursorCreatedAt || last.createdAt,
+            id: last.id,
+          })
         : null,
     hasNextPage,
   };

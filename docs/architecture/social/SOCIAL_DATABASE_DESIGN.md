@@ -235,7 +235,7 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 
 ---
 
-### 2.5 `discussion_comments` (Migration `0008`, moderation columns added in `0010`)
+### 2.5 `discussion_comments` (Migration `0008_social_comments_and_replies.sql`, moderation columns added in `0010`)
 
 | Column | Type | Nullability | Default | References / Notes |
 |---|---|---|---|---|
@@ -409,7 +409,7 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 | `deleted_at IS NOT NULL` on Post | Excluded from all student feeds & counts | `404 Post not found` *(after enrollment check when `scope = 'SUBJECT'`)* | Child comments & audit history preserved in DB |
 | `moderation_status = 'HIDDEN'` on Post | Excluded from all student feeds & search | `404` for students *(after enrollment check)*; Admin sees `[HIDDEN]` and can Restore or Remove | Reversible without data loss |
 | `moderation_status = 'REMOVED'` on Post | Excluded from all student feeds & search | `404` for students *(after enrollment check)*; Admin audit retains full snapshots; terminal state (`409` on restore) | Audit trail & target snapshots retained |
-| `deleted_at IS NOT NULL` or `'HIDDEN'`/`'REMOVED'` on top-level Comment **with active replies** | N/A | Returned in `GET .../comments` as sanitized placeholder (`isDeleted: true`, `body: "[This comment was deleted]"` or `"[This comment was removed by moderation]"`, `author: null`, `canReply: false`); direct `PATCH`/`DELETE`/`reply` rejected (`404`/`400`) | Reply children stay anchored without exposing deleted/moderated text |
+| `deleted_at IS NOT NULL` or `'HIDDEN'`/`'REMOVED'` on top-level Comment **with active replies** | N/A | Returned in `GET .../comments` as sanitized placeholder (`isDeleted: true`, `body: "[deleted]"`, `author: null`, `canReply: false`); direct `PATCH`/`DELETE`/`reply` rejected (`404`/`400`) | Reply children stay anchored without exposing deleted/moderated text |
 | `deleted_at IS NOT NULL` or `'HIDDEN'`/`'REMOVED'` on reply or childless Comment | N/A | Omitted from student `GET .../comments` response | Admin moderation still sees original text + snapshots |
 
 ---
@@ -420,6 +420,6 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 |---|---|---|---|
 | `0006_social_profiles_and_follows.sql` | Social Phase 2 | `users.bio`, `idx_users_active_students_search_keyset`, `student_follows` + indexes | `0002` |
 | `0007_social_discussion_posts.sql` | Social Phase 3 | `subjects.is_archived` & `archived_at` + partial catalog index, `discussion_scope`, `discussion_posts` (`ON DELETE RESTRICT` on `subject_id`), partial feed indexes, `set_updated_at` trigger | `0002`, `0003` |
-| `0008_social_discussion_comments.sql` | Social Phase 4 | `discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, indexes | `0007` |
+| `0008_social_comments_and_replies.sql` | Social Phase 4 | `discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, `trg_discussion_comments_set_updated_at`, indexes | `0007` |
 | `0009_social_post_likes.sql` | Social Phase 5 | `post_likes` + user-post index | `0002`, `0007` |
 | `0010_social_content_reports_and_moderation.sql` | Social Phase 7 | Moderation enums, `ALTER discussion_posts/comments` moderation columns, `content_reports` + partial open-report unique indexes, zero-FK immutable `moderation_audit_logs` (with snapshots + `purge_counts` JSONB + `trg_moderation_audit_logs_immutable`), updated partial feed indexes | `0006`–`0009` |

@@ -15,6 +15,11 @@ vi.mock('@shared/services/socialService.js', () => ({
     getPost: vi.fn(),
     updatePost: vi.fn(),
     deletePost: vi.fn(),
+    listComments: vi.fn(),
+    createComment: vi.fn(),
+    createReply: vi.fn(),
+    updateComment: vi.fn(),
+    deleteComment: vi.fn(),
   },
 }));
 
@@ -235,6 +240,7 @@ describe('Phase 3 Student Community, Subject Discussions & Post Detail Pages', (
       })
     );
     socialService.deletePost.mockResolvedValueOnce({ id: POST_1, deleted: true });
+    socialService.listComments.mockResolvedValue({ items: [], nextCursor: null, hasNextPage: false });
     socialService.listPosts.mockResolvedValue({ items: [], nextCursor: null, hasNextPage: false });
     subjectService.getById.mockResolvedValue({ id: SUBJECT_ID, name: 'Java', isArchived: false });
 

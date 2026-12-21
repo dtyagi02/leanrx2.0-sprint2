@@ -191,4 +191,69 @@ describe('socialService', () => {
     const deleted = await socialService.deletePost(POST_UUID);
     expect(deleted.deleted).toBe(true);
   });
+
+  it('lists comments, creates top-level comments and replies, and updates/deletes comments', async () => {
+    const POST_UUID = '11111111-1111-4111-8111-111111111111';
+    const COMMENT_UUID = '22222222-2222-4222-8222-222222222222';
+    const REPLY_UUID = '33333333-3333-4333-8333-333333333333';
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          items: [{ id: COMMENT_UUID, body: 'Top comment', replies: [] }],
+          nextCursor: 'comment-cursor-1',
+          hasNextPage: true,
+        }),
+    });
+    const commentsPage = await socialService.listComments(POST_UUID, { limit: 20 });
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining(`/social/posts/${POST_UUID}/comments?limit=20`),
+      expect.objectContaining({ credentials: 'include' })
+    );
+    expect(commentsPage.hasNextPage).toBe(true);
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: () => Promise.resolve({ id: COMMENT_UUID, postId: POST_UUID, body: 'New comment' }),
+    });
+    const createdComment = await socialService.createComment(POST_UUID, { body: 'New comment' });
+    expect(createdComment.id).toBe(COMMENT_UUID);
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: () =>
+        Promise.resolve({
+          id: REPLY_UUID,
+          postId: POST_UUID,
+          parentCommentId: COMMENT_UUID,
+          body: 'New reply',
+        }),
+    });
+    const createdReply = await socialService.createReply(COMMENT_UUID, { body: 'New reply' });
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining(`/social/comments/${COMMENT_UUID}/replies`),
+      expect.objectContaining({ method: 'POST', credentials: 'include' })
+    );
+    expect(createdReply.parentCommentId).toBe(COMMENT_UUID);
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ id: COMMENT_UUID, body: 'Edited comment' }),
+    });
+    const edited = await socialService.updateComment(COMMENT_UUID, { body: 'Edited comment' });
+    expect(edited.body).toBe('Edited comment');
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ id: COMMENT_UUID, deleted: true }),
+    });
+    const removed = await socialService.deleteComment(COMMENT_UUID);
+    expect(removed.deleted).toBe(true);
+  });
 });

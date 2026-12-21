@@ -1,5 +1,12 @@
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import {
+  createCommentReply,
+  createPostComment,
+  listPostComments,
+  softDeleteDiscussionComment,
+  updateDiscussionComment,
+} from './socialComment.service.js';
+import {
   createDiscussionPost,
   getDiscussionPostById,
   listDiscussionPosts,
@@ -51,6 +58,53 @@ export const patchPost = asyncHandler(async (req, res) => {
 export const deletePost = asyncHandler(async (req, res) => {
   const deleted = await softDeleteDiscussionPost({
     postId: req.params.postId,
+    viewerPgId: req.user.pgId,
+  });
+  res.json(deleted);
+});
+
+export const getPostComments = asyncHandler(async (req, res) => {
+  const { limit, cursor } = req.validatedQuery;
+  const result = await listPostComments({
+    postId: req.params.postId,
+    viewerPgId: req.user.pgId,
+    limit,
+    cursor,
+  });
+  res.json(result);
+});
+
+export const createComment = asyncHandler(async (req, res) => {
+  const created = await createPostComment({
+    postId: req.params.postId,
+    parentCommentId: req.body.parentCommentId ?? null,
+    viewerPgId: req.user.pgId,
+    body: req.body.body,
+  });
+  res.status(201).json(created);
+});
+
+export const createReply = asyncHandler(async (req, res) => {
+  const created = await createCommentReply({
+    commentId: req.params.commentId,
+    viewerPgId: req.user.pgId,
+    body: req.body.body,
+  });
+  res.status(201).json(created);
+});
+
+export const patchComment = asyncHandler(async (req, res) => {
+  const updated = await updateDiscussionComment({
+    commentId: req.params.commentId,
+    viewerPgId: req.user.pgId,
+    body: req.body.body,
+  });
+  res.json(updated);
+});
+
+export const deleteComment = asyncHandler(async (req, res) => {
+  const deleted = await softDeleteDiscussionComment({
+    commentId: req.params.commentId,
     viewerPgId: req.user.pgId,
   });
   res.json(deleted);

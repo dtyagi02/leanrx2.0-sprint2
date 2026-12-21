@@ -76,8 +76,80 @@ export const deletePostThunk = createAsyncThunk(
   }
 );
 
+export const fetchCommentsThunk = createAsyncThunk(
+  'social/fetchComments',
+  async ({ postId, limit = 20, cursor = null, append = false }, { rejectWithValue }) => {
+    try {
+      const page = await socialService.listComments(postId, { limit, cursor });
+      return { postId, append, ...page };
+    } catch (err) {
+      return rejectWithValue({
+        postId,
+        append,
+        error: serializeError(err, 'Unable to load comments'),
+      });
+    }
+  }
+);
+
+export const createCommentThunk = createAsyncThunk(
+  'social/createComment',
+  async ({ postId, body }, { rejectWithValue }) => {
+    try {
+      const comment = await socialService.createComment(postId, { body });
+      return { postId, comment };
+    } catch (err) {
+      return rejectWithValue(serializeError(err, 'Unable to post comment'));
+    }
+  }
+);
+
+export const createReplyThunk = createAsyncThunk(
+  'social/createReply',
+  async ({ postId, parentCommentId, body }, { rejectWithValue }) => {
+    try {
+      const reply = await socialService.createReply(parentCommentId, { body });
+      return { postId, parentCommentId, reply };
+    } catch (err) {
+      return rejectWithValue(serializeError(err, 'Unable to post reply'));
+    }
+  }
+);
+
+export const updateCommentThunk = createAsyncThunk(
+  'social/updateComment',
+  async ({ postId, commentId, parentCommentId = null, body }, { rejectWithValue }) => {
+    try {
+      const updated = await socialService.updateComment(commentId, { body });
+      return { postId, parentCommentId, updated };
+    } catch (err) {
+      return rejectWithValue({
+        postId,
+        error: serializeError(err, 'Unable to update comment'),
+      });
+    }
+  }
+);
+
+export const deleteCommentThunk = createAsyncThunk(
+  'social/deleteComment',
+  async ({ postId, commentId, parentCommentId = null }, { rejectWithValue }) => {
+    try {
+      const deleted = await socialService.deleteComment(commentId);
+      return { postId, commentId, parentCommentId, deleted };
+    } catch (err) {
+      return rejectWithValue({
+        postId,
+        error: serializeError(err, 'Unable to delete comment'),
+      });
+    }
+  }
+);
+
 const initialState = {
   feedsByKey: {},
+  commentsByPostId: {},
+  commentSnapshots: {},
   activePost: null,
   activePostLoading: false,
   activePostError: null,
@@ -95,6 +167,67 @@ function removePostFromFeeds(feedsByKey, postId) {
     if (!entry?.items) return;
     entry.items = entry.items.filter((item) => item.id !== postId);
   });
+}
+
+function adjustPostCommentsCount(state, postId, delta) {
+  if (!postId || !delta) return;
+  if (state.activePost?.id === postId) {
+    state.activePost.commentsCount = Math.max(0, Number(state.activePost.commentsCount ?? 0) + delta);
+  }
+  Object.values(state.feedsByKey).forEach((entry) => {
+    if (!entry?.items) return;
+    entry.items = entry.items.map((item) =>
+      item.id === postId
+        ? { ...item, commentsCount: Math.max(0, Number(item.commentsCount ?? 0) + delta) }
+        : item
+    );
+  });
+}
+
+function applyOptimisticCommentEdit(items, { commentId, parentCommentId, body }) {
+  return items.map((comment) => {
+    if (!parentCommentId && comment.id === commentId) {
+      return { ...comment, body };
+    }
+    if (parentCommentId && comment.id === parentCommentId) {
+      return {
+        ...comment,
+        replies: (comment.replies || []).map((reply) =>
+          reply.id === commentId ? { ...reply, body } : reply
+        ),
+      };
+    }
+    return comment;
+  });
+}
+
+function applyOptimisticCommentDelete(items, { commentId, parentCommentId }) {
+  if (parentCommentId) {
+    return items
+      .map((comment) => {
+        if (comment.id !== parentCommentId) return comment;
+        const remainingReplies = (comment.replies || []).filter((reply) => reply.id !== commentId);
+        return { ...comment, replies: remainingReplies };
+      })
+      .filter((comment) => !(comment.isDeleted && (comment.replies || []).length === 0));
+  }
+
+  return items
+    .map((comment) => {
+      if (comment.id !== commentId) return comment;
+      if ((comment.replies || []).length > 0) {
+        return {
+          ...comment,
+          author: null,
+          body: '[deleted]',
+          isDeleted: true,
+          isAuthor: false,
+          canReply: false,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
 }
 
 const socialSlice = createSlice({
@@ -188,8 +321,161 @@ const socialSlice = createSlice({
       .addCase(deletePostThunk.fulfilled, (state, action) => {
         const deletedId = action.payload?.id || action.meta.arg;
         removePostFromFeeds(state.feedsByKey, deletedId);
+        delete state.commentsByPostId[deletedId];
         if (state.activePost?.id === deletedId) {
           state.activePost = null;
+        }
+      })
+      .addCase(fetchCommentsThunk.pending, (state, action) => {
+        const { postId, append } = action.meta.arg;
+        const current = state.commentsByPostId[postId] || {
+          items: [],
+          nextCursor: null,
+          hasNextPage: false,
+          loading: false,
+          loadingMore: false,
+          error: null,
+        };
+        state.commentsByPostId[postId] = {
+          ...current,
+          loading: !append,
+          loadingMore: Boolean(append),
+          error: null,
+        };
+      })
+      .addCase(fetchCommentsThunk.fulfilled, (state, action) => {
+        const { postId, append, items, nextCursor, hasNextPage } = action.payload;
+        const previousItems = state.commentsByPostId[postId]?.items || [];
+        const existingIds = new Set(previousItems.map((item) => item.id));
+        const mergedItems = append
+          ? [...previousItems, ...items.filter((item) => !existingIds.has(item.id))]
+          : items;
+
+        state.commentsByPostId[postId] = {
+          items: mergedItems,
+          nextCursor,
+          hasNextPage,
+          loading: false,
+          loadingMore: false,
+          error: null,
+        };
+      })
+      .addCase(fetchCommentsThunk.rejected, (state, action) => {
+        const postId = action.payload?.postId || action.meta.arg.postId;
+        const current = state.commentsByPostId[postId] || {
+          items: [],
+          nextCursor: null,
+          hasNextPage: false,
+        };
+        state.commentsByPostId[postId] = {
+          ...current,
+          loading: false,
+          loadingMore: false,
+          error: action.payload?.error || { message: 'Unable to load comments', status: null },
+        };
+      })
+      .addCase(createCommentThunk.fulfilled, (state, action) => {
+        const { postId, comment } = action.payload;
+        const current = state.commentsByPostId[postId] || {
+          items: [],
+          nextCursor: null,
+          hasNextPage: false,
+          loading: false,
+          loadingMore: false,
+          error: null,
+        };
+        if (!current.items.some((item) => item.id === comment.id)) {
+          current.items.push(comment);
+        }
+        state.commentsByPostId[postId] = current;
+        adjustPostCommentsCount(state, postId, 1);
+      })
+      .addCase(createReplyThunk.fulfilled, (state, action) => {
+        const { postId, parentCommentId, reply } = action.payload;
+        const current = state.commentsByPostId[postId];
+        if (current) {
+          current.items = current.items.map((comment) => {
+            if (comment.id !== parentCommentId) return comment;
+            const replies = comment.replies || [];
+            if (replies.some((item) => item.id === reply.id)) return comment;
+            return { ...comment, replies: [...replies, reply] };
+          });
+        }
+        adjustPostCommentsCount(state, postId, 1);
+      })
+      .addCase(updateCommentThunk.pending, (state, action) => {
+        const { postId, commentId, parentCommentId, body } = action.meta.arg;
+        const current = state.commentsByPostId[postId];
+        if (!current) return;
+        state.commentSnapshots[action.meta.requestId] = {
+          postId,
+          items: current.items,
+          commentsCount: state.activePost?.id === postId ? state.activePost.commentsCount : null,
+        };
+        current.items = applyOptimisticCommentEdit(current.items, {
+          commentId,
+          parentCommentId,
+          body,
+        });
+      })
+      .addCase(updateCommentThunk.fulfilled, (state, action) => {
+        delete state.commentSnapshots[action.meta.requestId];
+        const { postId, parentCommentId, updated } = action.payload;
+        const current = state.commentsByPostId[postId];
+        if (!current) return;
+        current.items = current.items.map((comment) => {
+          if (!parentCommentId && comment.id === updated.id) {
+            return { ...updated, replies: comment.replies || updated.replies || [] };
+          }
+          if (parentCommentId && comment.id === parentCommentId) {
+            return {
+              ...comment,
+              replies: (comment.replies || []).map((reply) =>
+                reply.id === updated.id ? updated : reply
+              ),
+            };
+          }
+          return comment;
+        });
+      })
+      .addCase(updateCommentThunk.rejected, (state, action) => {
+        const snapshot = state.commentSnapshots[action.meta.requestId];
+        if (snapshot) {
+          if (state.commentsByPostId[snapshot.postId]) {
+            state.commentsByPostId[snapshot.postId].items = snapshot.items;
+          }
+          delete state.commentSnapshots[action.meta.requestId];
+        }
+      })
+      .addCase(deleteCommentThunk.pending, (state, action) => {
+        const { postId, commentId, parentCommentId } = action.meta.arg;
+        const current = state.commentsByPostId[postId];
+        if (!current) return;
+        state.commentSnapshots[action.meta.requestId] = {
+          postId,
+          items: current.items,
+          commentsCount: state.activePost?.id === postId ? state.activePost.commentsCount : null,
+        };
+        current.items = applyOptimisticCommentDelete(current.items, {
+          commentId,
+          parentCommentId,
+        });
+        adjustPostCommentsCount(state, postId, -1);
+      })
+      .addCase(deleteCommentThunk.fulfilled, (state, action) => {
+        delete state.commentSnapshots[action.meta.requestId];
+      })
+      .addCase(deleteCommentThunk.rejected, (state, action) => {
+        const snapshot = state.commentSnapshots[action.meta.requestId];
+        if (snapshot) {
+          if (state.commentsByPostId[snapshot.postId]) {
+            state.commentsByPostId[snapshot.postId].items = snapshot.items;
+          }
+          if (snapshot.commentsCount !== null && state.activePost?.id === snapshot.postId) {
+            const delta = snapshot.commentsCount - Number(state.activePost.commentsCount ?? 0);
+            adjustPostCommentsCount(state, snapshot.postId, delta);
+          }
+          delete state.commentSnapshots[action.meta.requestId];
         }
       });
   },

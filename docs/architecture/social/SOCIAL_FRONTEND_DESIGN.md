@@ -33,7 +33,7 @@ All social UI integrates cleanly into `learnx-mfe/` (`host`, `student`, `admin`,
 - **`apps/student/src/components/social/`**
   - `PostCard.jsx` — Author link, scope/archive `Badge`, timestamp, escaped title/body, edit/delete controls (hidden when `subject.isArchived`), `LikeButton`, comment counter, `ReportDialog` trigger (available even when archived).
   - `PostComposer.jsx` — Controlled form (`title` 1–180, `body` 1–4000) with Zod-aligned client validation and inline API errors; disabled when `subject.isArchived`.
-  - `CommentSection.jsx` & `ReplyList.jsx` — Ascending top-level comments (`Load more`), reply input hidden when `depth === 1` or `subject.isArchived`, sanitized tombstone display for deleted/moderated parents with active replies.
+  - `CommentSection.jsx`, `CommentItem.jsx`, `ReplyList.jsx`, `EditableCommentBody.jsx` — Ascending top-level comments (`Load more comments`), reply input hidden when depth is `1` (`!canReply`) or `subject.isArchived`, sanitized `[deleted]` display for deleted parents with active replies, optimistic edit/delete rollback in `socialSlice.js`.
   - `LikeButton.jsx` — Accessible `aria-pressed` control + optimistic rollback (disabled when `subject.isArchived`).
   - `FollowButton.jsx` — `Follow` / `Following` accessible toggle + optimistic rollback.
   - `StudentProfileHeader.jsx` — Name, `@username`, bio, counters, `Edit Profile` modal (`name`, `bio`).
@@ -47,7 +47,7 @@ All social UI integrates cleanly into `learnx-mfe/` (`host`, `student`, `admin`,
 | Data / Concern | Owner | Rationale |
 |---|---|---|
 | Existing LMS data (`subjects`, `enrollments`, `topics`, `questions`, `resources`, `progress`, `attempts`, `analytics`) | `studentDataSlice.js` | Untouched; keeps LMS GraphQL workspace fast and isolated. |
-| Social Feeds (`feedsByKey`), Active Profile summary, Optimistic Likes & Follows | `socialSlice.js` | Shares post like/delete/edit updates and follow counts cleanly across feed, subject discussions, post details, and profiles. |
+| Social Feeds (`feedsByKey`), Active Post & Comments (`commentsByPostId`), Optimistic Comment Edits/Deletes & (Phase 5+) Likes | `socialSlice.js` | Shares post, comment count, and optimistic comment edit/delete rollback state cleanly across feeds and `PostDetailPage.jsx`. |
 | Draft inputs, reply/edit boxes, search input, report dialog, Admin moderation queue & audit logs | Local `useState` | Ephemeral UI and Admin workflows stay isolated from Student Redux state. |
 | HTTP transport & session revocation | `socialService.js` & `moderationService.js` | Built atop `apiClient.request()` (`credentials: 'include'`, `learnx:unauthorized` on `401` / blocked `403`, `ApiError` error extraction). |
 

@@ -21,7 +21,14 @@ const POST_SELECT = `
   p.body,
   p.deleted_at AS "deletedAt",
   p.deleted_by AS "deletedBy",
+  (
+    SELECT COUNT(*)::int
+    FROM discussion_comments dc
+    WHERE dc.post_id = p.id
+      AND dc.deleted_at IS NULL
+  ) AS "commentsCount",
   p.created_at AS "createdAt",
+  to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt",
   p.updated_at AS "updatedAt"
 `;
 
@@ -78,6 +85,16 @@ export async function lockPostByIdForUpdate(postPgId, { executor } = {}) {
   const db = resolvePgExecutor(executor);
   const result = await db.query(
     'SELECT id FROM discussion_posts WHERE id = $1::uuid LIMIT 1 FOR UPDATE',
+    [postPgId]
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+export async function lockPostByIdForShare(postPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    'SELECT id FROM discussion_posts WHERE id = $1::uuid LIMIT 1 FOR SHARE',
     [postPgId]
   );
   return result.rows[0]?.id ?? null;
@@ -190,6 +207,7 @@ export const socialDiscussionRepository = {
   findEligibleEnrollment,
   createPost,
   lockPostByIdForUpdate,
+  lockPostByIdForShare,
   findPostWithSubjectById,
   listPostsByFeed,
   updatePostById,

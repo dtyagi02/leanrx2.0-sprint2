@@ -27,10 +27,10 @@ Every subsequent social implementation phase (Phases 2–8) must satisfy backend
    - Verify `chk_posts_scope_subject` rejects mismatched `scope`/`subject_id` in SQL.
 
 3. **`social.phase4-comments-replies.test.js`:**
-   - Top-level comments and 1-level replies on `GENERAL` & `SUBJECT` posts.
+   - Top-level comments (`POST /posts/:postId/comments`) and 1-level replies (`POST /comments/:commentId/replies`) on `GENERAL` & `SUBJECT` posts.
    - Reject reply-to-reply at **both** service layer (`400`) and direct SQL DB trigger (`trg_comments_enforce_single_reply_depth`, SQLSTATE `23514`).
-   - Reject cross-post `parentCommentId` (`400` / `fk_comments_parent_same_post`).
-   - Enforce subject enrollment (`403` for `B` & `C`), archived subject read-only (`409` on create/edit/delete), author-only edit/delete (`403`), `{ createdAt, id }` ascending comment pagination, and deleted parent tombstone preservation without leaking deleted text.
+   - Reject cross-post `parentCommentId` (`400` / `fk_comments_parent_same_post`), empty/whitespace body (`400` / `23514`), oversized body (`400` / `22001`), and `parent_comment_id` mutation on update (`23514`).
+   - Enforce subject enrollment (`403` for `B` & `C`), archived subject read-only (`409` on create/reply/edit/delete), author-only edit/delete (`403`), `{ createdAt, id }` microsecond-exact ascending comment pagination in 2 batched comment queries (no N+1), and deleted parent `[deleted]` placeholder preservation without leaking deleted text.
 
 4. **`social.phase5-likes.test.js`:**
    - Like/unlike idempotency (`200`), `likedByMe` accuracy, and DB PK `(post_id, user_id)` uniqueness.

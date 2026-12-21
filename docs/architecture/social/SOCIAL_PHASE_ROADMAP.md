@@ -5,8 +5,8 @@ flowchart LR
   P0["Social Phase 0<br/>LMS Verification<br/>(Complete)"]
   P1["Social Phase 1 / 1.1<br/>Architecture & Revisions<br/>(Complete)"]
   P2["Social Phase 2<br/>Profiles & Follows<br/>(Complete - 0006)"]
-  P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(Implemented - 0007)"]
-  P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Not Started - 0008)"]
+  P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(Complete - 0007)"]
+  P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Complete - 0008)"]
   P5["Social Phase 5<br/>Post Likes<br/>(Not Started - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Not Started)"]
   P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(Not Started - 0010)"]
@@ -36,7 +36,7 @@ flowchart LR
 
 ---
 
-## Social Phase 3: Community Posts, Course Discussions & Subject Archival — **IMPLEMENTED (Awaiting Review)**
+## Social Phase 3: Community Posts, Course Discussions & Subject Archival — **COMPLETE**
 - **Dependencies:** Social Phase 2.
 - **Database Changes:** Migration `0007_social_discussion_posts.sql` (`subjects.is_archived` & `archived_at` + active catalog partial index, `discussion_scope`, `discussion_posts` with `subject_id ON DELETE RESTRICT`, partial feed indexes, `set_updated_at` trigger).
 - **Backend Changes:** `modules/social-discussions/` post slice (`POST/GET /api/social/posts`, `GET/PATCH/DELETE /api/social/posts/:postId`), unified `assertSubjectDiscussionAccess()` enforcing `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` on all post read/edit/delete operations and `409` on archived writes; `subjects` archival (`PATCH /api/admin/subjects/:id/archive`), `409` guard on `DELETE /api/subjects/:id` when discussions exist, public catalog filtering `is_archived = FALSE`, and `POST /api/enrollments` archived rejection.
@@ -47,11 +47,11 @@ flowchart LR
 
 ---
 
-## Social Phase 4: Comments & 1-Level Replies — **NOT STARTED**
+## Social Phase 4: Comments & 1-Level Replies — **COMPLETE**
 - **Dependencies:** Social Phase 3.
-- **Database Changes:** Migration `0008_social_discussion_comments.sql` (`discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, indexes).
-- **Backend Changes:** Comment/reply endpoints (`GET/POST /posts/:postId/comments`, `PATCH/DELETE /comments/:commentId`), 2-query batched replies, `{ createdAt, id }` ascending pagination, deleted-parent tombstone handling, enrollment & archive checks.
-- **Frontend Changes:** `CommentSection.jsx`, `ReplyList.jsx` on `PostDetailPage.jsx`.
+- **Database Changes:** Migration `0008_social_comments_and_replies.sql` (`discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, `trg_discussion_comments_set_updated_at`, indexes).
+- **Backend Changes:** Comment/reply endpoints (`GET/POST /posts/:postId/comments`, `POST /comments/:commentId/replies`, `PATCH/DELETE /comments/:commentId`), 2-query batched replies, microsecond-exact `{ createdAt, id }` ascending pagination, deleted-parent `[deleted]` placeholder handling, concurrency-safe locking (`subjects -> discussion_posts -> discussion_comments`), enrollment & archive checks.
+- **Frontend Changes:** `CommentSection.jsx`, `CommentItem.jsx`, `ReplyList.jsx`, `EditableCommentBody.jsx` on `PostDetailPage.jsx`, optimistic edit/delete rollback in `socialSlice.js`.
 - **Test Requirements:** `social.phase4-comments-replies.test.js` + RTL `PostDetailPage.test.jsx` + LMS regression.
 - **Acceptance Criteria:** Top-level comments & 1-level replies work; reply-to-reply fails at both API (`400`) and DB trigger level (`23514`); archived subjects reject mutations (`409`).
 - **Out of Scope:** Likes, following feed, moderation.

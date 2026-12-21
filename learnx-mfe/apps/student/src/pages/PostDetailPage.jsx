@@ -6,6 +6,7 @@ import { Card } from '@shared/components/Card.jsx';
 import { EmptyState } from '@shared/components/EmptyState.jsx';
 import { PageSection } from '@shared/components/PageHeader.jsx';
 import { Skeleton } from '@shared/components/Skeleton.jsx';
+import { CommentSection } from '../components/social/CommentSection.jsx';
 import { PostCard } from '../components/social/PostCard.jsx';
 import {
   deletePostThunk,
@@ -114,8 +115,8 @@ export function PostDetailPage() {
         {isArchived && (
           <Card>
             <p role="status" style={{ margin: 0 }}>
-              <strong>Archived Subject (Read-only):</strong> Editing and deleting posts in this
-              subject is disabled.
+              <strong>Archived Subject (Read-only):</strong> Creating, editing, and deleting
+              posts, comments, and replies in this subject is disabled.
             </p>
           </Card>
         )}
@@ -126,6 +127,8 @@ export function PostDetailPage() {
           onEdit={handleEdit}
           onDelete={handleDelete}
         />
+
+        <CommentSection post={post} isArchived={isArchived} />
       </div>
     </PageSection>
   );

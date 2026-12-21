@@ -8,15 +8,24 @@ import {
 } from '../../middleware/validateMiddleware.js';
 import { ROLES } from '../identity/identity.constants.js';
 import {
+  createComment,
   createPost,
+  createReply,
+  deleteComment,
   deletePost,
   getPostById,
+  getPostComments,
   getPosts,
+  patchComment,
   patchPost,
 } from './socialDiscussion.controller.js';
 import {
+  createCommentSchema,
   createPostSchema,
+  createReplySchema,
+  listCommentsQuerySchema,
   listPostsQuerySchema,
+  updateCommentSchema,
   updatePostSchema,
 } from './socialDiscussion.validation.js';
 
@@ -37,6 +46,44 @@ export function createSocialPostRouter({ socialWriteRateLimitMax } = {}) {
     patchPost
   );
   router.delete('/:postId', socialWriteLimiter, validateUuidParam('postId'), deletePost);
+  router.get(
+    '/:postId/comments',
+    validateUuidParam('postId'),
+    validateQuery(listCommentsQuerySchema),
+    getPostComments
+  );
+  router.post(
+    '/:postId/comments',
+    socialWriteLimiter,
+    validateUuidParam('postId'),
+    validateBody(createCommentSchema),
+    createComment
+  );
+
+  return router;
+}
+
+export function createSocialCommentRouter({ socialWriteRateLimitMax } = {}) {
+  const router = Router();
+  const socialWriteLimiter = createSocialWriteLimiter({ socialWriteRateLimitMax });
+
+  router.use(requireAuth, requireRole(ROLES.STUDENT));
+
+  router.post(
+    '/:commentId/replies',
+    socialWriteLimiter,
+    validateUuidParam('commentId'),
+    validateBody(createReplySchema),
+    createReply
+  );
+  router.patch(
+    '/:commentId',
+    socialWriteLimiter,
+    validateUuidParam('commentId'),
+    validateBody(updateCommentSchema),
+    patchComment
+  );
+  router.delete('/:commentId', socialWriteLimiter, validateUuidParam('commentId'), deleteComment);
 
   return router;
 }

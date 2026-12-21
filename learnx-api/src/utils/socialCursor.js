@@ -25,11 +25,18 @@ function decodeBase64UrlObject(rawCursor) {
  * Encodes a chronological keyset cursor ({ createdAt, id }) as Base64url JSON.
  */
 export function encodeChronologicalCursor({ createdAt, id }) {
-  const date = createdAt instanceof Date ? createdAt : new Date(createdAt);
-  if (Number.isNaN(date.getTime()) || !isValidUuid(id)) {
+  const isoString =
+    createdAt instanceof Date
+      ? Number.isNaN(createdAt.getTime())
+        ? null
+        : createdAt.toISOString()
+      : typeof createdAt === 'string' && !Number.isNaN(new Date(createdAt).getTime())
+        ? createdAt
+        : null;
+  if (!isoString || !isValidUuid(id)) {
     throw new Error('Cannot encode chronological cursor with invalid createdAt or id');
   }
-  return encodeBase64Url({ createdAt: date.toISOString(), id });
+  return encodeBase64Url({ createdAt: isoString, id });
 }
 
 /**
@@ -49,7 +56,7 @@ export function decodeChronologicalCursor(rawCursor) {
     throw badRequest('Invalid pagination cursor');
   }
   return {
-    createdAt: parsedDate.toISOString(),
+    createdAt: parsed.createdAt,
     id: parsed.id,
   };
 }

@@ -28,7 +28,7 @@ All authorization rules below are enforced **on the backend (`learnx-api`)** bef
 
 ## 2. Deterministic Evaluation Order on Single-Resource Endpoints
 
-All student-facing single-post / comment / like / report endpoints (`GET/PATCH/DELETE /api/social/posts/:postId`, `GET/POST /api/social/posts/:postId/comments`, `PATCH/DELETE /api/social/comments/:commentId`, `POST/DELETE /api/social/posts/:postId/likes`, `POST /api/social/reports`) execute checks in this exact sequence so non-enrolled users can never probe hidden, deleted, or moderated subject content:
+All student-facing single-post / comment / like / report endpoints (`GET/PATCH/DELETE /api/social/posts/:postId`, `GET/POST /api/social/posts/:postId/comments`, `POST /api/social/comments/:commentId/replies`, `PATCH/DELETE /api/social/comments/:commentId`, `POST/DELETE /api/social/posts/:postId/likes`, `POST /api/social/reports`) execute checks in this exact sequence so non-enrolled users can never probe hidden, deleted, or moderated subject content:
 
 1. **Auth & Role (`requireAuth` + `requireRole('STUDENT')`):** `401` if unauthenticated, `403` if blocked or `ADMIN`.
 2. **Path/Body Validation (`assertUuid` / Zod):** `400` if malformed.

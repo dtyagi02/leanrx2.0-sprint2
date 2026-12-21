@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidObjectId } from '../../utils/objectId.js';
+import { isValidUuid } from '../../utils/uuid.js';
 import { DISCUSSION_SCOPES } from './socialDiscussion.constants.js';
 
 export const createPostSchema = z
@@ -98,3 +99,38 @@ export const listPostsQuerySchema = z
       });
     }
   });
+
+const commentBodyField = z
+  .string({ required_error: 'Comment body is required' })
+  .trim()
+  .min(1, 'Comment body is required')
+  .max(2000, 'Comment must be at most 2000 characters');
+
+export const createCommentSchema = z
+  .object({
+    body: commentBodyField,
+    parentCommentId: z
+      .string()
+      .trim()
+      .refine((val) => isValidUuid(val), 'Invalid parentCommentId format')
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
+export const createReplySchema = z
+  .object({
+    body: commentBodyField,
+  })
+  .strict();
+
+export const updateCommentSchema = z
+  .object({
+    body: commentBodyField,
+  })
+  .strict();
+
+export const listCommentsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z.string().trim().optional(),
+});

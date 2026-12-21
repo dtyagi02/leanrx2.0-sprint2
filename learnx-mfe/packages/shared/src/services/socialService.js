@@ -113,4 +113,43 @@ export const socialService = {
       method: 'DELETE',
     });
   },
+
+  async listComments(postId, { limit, cursor } = {}) {
+    const qs = buildQueryString({ limit, cursor });
+    const data = await apiClient.request(
+      `/social/posts/${encodeURIComponent(postId)}/comments${qs}`
+    );
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      nextCursor: data?.nextCursor ?? null,
+      hasNextPage: Boolean(data?.hasNextPage),
+    };
+  },
+
+  async createComment(postId, { body }) {
+    return apiClient.request(`/social/posts/${encodeURIComponent(postId)}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  async createReply(commentId, { body }) {
+    return apiClient.request(`/social/comments/${encodeURIComponent(commentId)}/replies`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  async updateComment(commentId, { body }) {
+    return apiClient.request(`/social/comments/${encodeURIComponent(commentId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  async deleteComment(commentId) {
+    return apiClient.request(`/social/comments/${encodeURIComponent(commentId)}`, {
+      method: 'DELETE',
+    });
+  },
 };
