@@ -150,14 +150,16 @@
 
 ## 7. Reporting, Moderation & Subject Archival (`/api/social/reports`, `/api/admin/moderation`, `/api/admin/subjects`)
 
-### `POST /api/social/reports` (`requireAuth`, `requireRole('STUDENT')`)
+> Full Phase 7.0 moderation contracts, error codes, and optimistic concurrency guards are detailed in [`SOCIAL_MODERATION_API_CONTRACTS.md`](./SOCIAL_MODERATION_API_CONTRACTS.md).
+
+### `POST /api/social/reports` (`requireAuth`, `requireRole('STUDENT')`, `socialWriteLimiter`)
 - **Body (`createReportSchema`):** `{ targetType: 'POST' | 'COMMENT', targetId: UUID, reason: report_reason, details?: string (0..1000) }`.
-- **Evaluation Order:** Lookup target + parent post -> if `SUBJECT`, verify eligible enrollment (`403`) -> verify target not soft-deleted and not `REMOVED`/`HIDDEN` (`404`) -> allow reporting even if `subject.is_archived = TRUE` -> duplicate open report by same user returns `409 You have already reported this content`.
+- **Evaluation Order:** Lookup target + parent post -> if `SUBJECT`, verify eligible enrollment (`403`) -> verify target (and parent post) not soft-deleted and not `REMOVED`/`HIDDEN` (`404`) -> reject self-reports (`400`) -> allow reporting even if `subject.is_archived = TRUE` -> duplicate open report (`PENDING`/`UNDER_REVIEW`) by same user returns `409 You have already reported this content` (re-reporting after prior resolution is allowed).
 - **Response (`201`):** `{ id, targetType, targetId, reason, status: 'PENDING', createdAt }`.
 
-### `GET /api/admin/moderation/reports` (`requireAuth`, `requireRole('ADMIN')`)
-- **Query:** `status` (optional), `targetType` (optional), `limit` (`1..50`, default `20`), `cursor` (`{ createdAt, id }`).
-- **Response (`200`):** `{ items: [AdminReportSummary], countsByStatus, nextCursor, hasNextPage }`. Bypasses enrollment cleanly.
+### `GET /api/admin/moderation/reports` (`requireAuth`, `requireRole('ADMIN')`, `requireModerationCapability()`)
+- **Query:** `status` (optional), `targetType` (optional), `reason` (optional), `from` / `to` (optional ISO date bounds), `limit` (`1..50`, default `20`), `cursor` (`{ createdAt, id }`).
+- **Response (`200`):** `{ items: [AdminReportSummary], countsByStatus, nextCursor, hasNextPage }`. Bypasses student enrollment cleanly for moderation oversight.
 
 ### `GET /api/admin/moderation/reports/:reportId` (`requireAuth`, `requireRole('ADMIN')`, `validateUuidParam('reportId')`)
 - **Response (`200`):** Full report + target post/comment + parent subject metadata + audit log entries for target. (`404` if missing.)

@@ -74,7 +74,7 @@ erDiagram
     timestamptz updated_at
   }
 
-  post_likes {
+  discussion_post_likes {
     uuid post_id PK,FK
     uuid user_id PK,FK
     timestamptz created_at
@@ -222,9 +222,9 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 - Normal retirement of a subject with discussions uses `PATCH /api/admin/subjects/:subjectId/archive` (`is_archived = TRUE`), preserving 100% of posts, comments, likes, reports, and moderation logs.
 - Existing `DELETE /api/subjects/:id` works identically when zero `discussion_posts` reference that `subject_id`; otherwise PostgreSQL rejects deletion (`23503`) and the service returns `409 Conflict` directing the Admin to archive the subject instead.
 - **Exceptional Permanent Subject Purge (Social Phase 7):** Only when explicitly invoked via a restricted Admin compliance workflow (`POST /api/admin/subjects/:subjectId/purge` with exact subject name confirmation and mandatory reason), a single `withPgTransaction()` operation:
-  1. Computes exact counts of subject-scoped `discussion_posts`, `discussion_comments`, `post_likes`, and `content_reports` before deletion,
+  1. Computes exact counts of subject-scoped `discussion_posts`, `discussion_comments`, `discussion_post_likes`, and `content_reports` before deletion,
   2. Appends an immutable `PURGE_SUBJECT` record in `moderation_audit_logs` capturing `target_subject_external_id`, `target_subject_name_snapshot`, `moderator_external_id`, `moderator_username_snapshot`, and `purge_counts` JSONB (`deletedPostsCount`, `deletedCommentsCount`, `deletedLikesCount`, `deletedReportsCount`),
-  3. Deletes `content_reports` / `post_likes` / `discussion_comments` / `discussion_posts` scoped to that `subject_id` (because `moderation_audit_logs` holds **zero foreign-key constraints**, deleting posts, comments, reports, or users never triggers an `ON DELETE SET NULL` update against `moderation_audit_logs` and never collides with `trg_moderation_audit_logs_immutable`),
+  3. Deletes `content_reports` / `discussion_post_likes` / `discussion_comments` / `discussion_posts` scoped to that `subject_id` (because `moderation_audit_logs` holds **zero foreign-key constraints**, deleting posts, comments, reports, or users never triggers an `ON DELETE SET NULL` update against `moderation_audit_logs` and never collides with `trg_moderation_audit_logs_immutable`),
   4. Deletes the `subjects` row (triggering existing LMS `ON DELETE CASCADE` on topics/questions/resources/enrollments/progress/quiz attempts).
 
 **Indexes on `discussion_posts`:**
@@ -421,5 +421,5 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 | `0006_social_profiles_and_follows.sql` | Social Phase 2 | `users.bio`, `idx_users_active_students_search_keyset`, `student_follows` + indexes | `0002` |
 | `0007_social_discussion_posts.sql` | Social Phase 3 | `subjects.is_archived` & `archived_at` + partial catalog index, `discussion_scope`, `discussion_posts` (`ON DELETE RESTRICT` on `subject_id`), partial feed indexes, `set_updated_at` trigger | `0002`, `0003` |
 | `0008_social_comments_and_replies.sql` | Social Phase 4 | `discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, `trg_discussion_comments_set_updated_at`, indexes | `0007` |
-| `0009_social_post_likes.sql` | Social Phase 5 | `post_likes` + user-post index | `0002`, `0007` |
-| `0010_social_content_reports_and_moderation.sql` | Social Phase 7 | Moderation enums, `ALTER discussion_posts/comments` moderation columns, `content_reports` + partial open-report unique indexes, zero-FK immutable `moderation_audit_logs` (with snapshots + `purge_counts` JSONB + `trg_moderation_audit_logs_immutable`), updated partial feed indexes | `0006`–`0009` |
+| `0009_social_post_likes.sql` | Social Phase 5 | `discussion_post_likes` + user-post index | `0002`, `0007` |
+| `0010_social_content_reports_and_moderation.sql` | Social Phase 7 | See [`SOCIAL_MODERATION_DATABASE_DESIGN.md`](./SOCIAL_MODERATION_DATABASE_DESIGN.md) (`users.can_moderate_social`, moderation enums, `ALTER discussion_posts/comments` moderation columns + triggers, `content_reports`, zero-FK immutable `moderation_audit_logs`, updated partial feed indexes) | `0006`–`0009` |
