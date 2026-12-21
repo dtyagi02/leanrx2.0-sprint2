@@ -73,6 +73,14 @@ export async function enrollStudent(studentExternalId, subjectExternalId) {
   }
 
   const enrollment = await withPgTransaction(async (client) => {
+    const currentSubject = await subjectRepository.findById(subject.id, { executor: client });
+    if (!currentSubject) {
+      throw notFound(`Subject ${subjectExternalId} not found`);
+    }
+    if (currentSubject.isArchived) {
+      throw conflict('Cannot enroll in an archived subject');
+    }
+
     const existing = await enrollmentRepository.findByStudentAndSubject(student.id, subject.id, {
       executor: client,
     });

@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Archive, RotateCcw } from 'lucide-react';
 import { PageSection } from '@shared/components/PageHeader.jsx';
 import { ApiErrorState } from '@shared/components/ApiErrorState.jsx';
 import { Badge } from '@shared/components/Badge.jsx';
@@ -29,12 +29,16 @@ export function SubjectsPage() {
   const [counts, setCounts] = useState({});
   const [editing, setEditing] = useState(null); // null = closed, {} = new, object = editing
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [deleteConflictSubject, setDeleteConflictSubject] = useState(null);
+  const [archivingSubject, setArchivingSubject] = useState(null);
+  const [archiveSubmitting, setArchiveSubmitting] = useState(false);
 
   async function load() {
     setError(null);
     try {
       const [subjectList, topics, questions, resources] = await Promise.all([
-        subjectService.getAll(),
+        subjectService.getAllAdmin(),
         topicService.getAll(),
         questionService.getAll(),
         resourceService.getAll(),
@@ -71,15 +75,42 @@ export function SubjectsPage() {
   }
 
   async function handleDelete(id) {
-    const subjectName = subjects?.find((subject) => subject.id === id)?.name ?? 'this subject';
+    const targetSubject = subjects?.find((subject) => subject.id === id);
+    const subjectName = targetSubject?.name ?? 'this subject';
     const confirmed = window.confirm(`Are you sure you want to delete "${subjectName}"?`);
     if (!confirmed) return;
 
+    setActionError(null);
+    setDeleteConflictSubject(null);
     try {
       await subjectService.remove(id);
       await load();
     } catch (err) {
-      setError(err);
+      if (err?.status === 409) {
+        setActionError(err.message || 'Subject has discussion history; archive the subject instead.');
+        if (targetSubject && !targetSubject.isArchived) {
+          setDeleteConflictSubject(targetSubject);
+        }
+      } else {
+        setActionError(err?.message || 'Unable to delete subject.');
+      }
+    }
+  }
+
+  async function handleArchiveConfirm() {
+    if (!archivingSubject) return;
+    setArchiveSubmitting(true);
+    setActionError(null);
+    try {
+      await subjectService.setArchived(archivingSubject.id, !archivingSubject.isArchived);
+      setArchivingSubject(null);
+      setDeleteConflictSubject(null);
+      await load();
+    } catch (err) {
+      setActionError(err?.message || 'Unable to update subject archive state.');
+      setArchivingSubject(null);
+    } finally {
+      setArchiveSubmitting(false);
     }
   }
 
@@ -87,7 +118,46 @@ export function SubjectsPage() {
     return (
       <PageSection eyebrow="Content management" title="Subjects">
         <ApiErrorState onRetry={load} />
-      </PageSection>
+        {archivingSubject && (
+        <Modal
+          titleId="archive-subject-modal-title"
+          title={archivingSubject.isArchived ? 'Unarchive Subject' : 'Archive Subject'}
+          onClose={() => {
+            if (!archiveSubmitting) setArchivingSubject(null);
+          }}
+        >
+          <div className="stack">
+            <p style={{ margin: 0 }}>
+              {archivingSubject.isArchived
+                ? `Restore "${archivingSubject.name}" to the public catalog and reopen discussions and enrollments?`
+                : `Archive "${archivingSubject.name}"? Enrolled students will still be able to read existing course discussions in read-only mode, while new enrollments and new posts/edits will be disabled.`}
+            </p>
+            <div className="toolbar" style={{ justifyContent: 'flex-end', marginBottom: 0 }}>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={archiveSubmitting}
+                onClick={() => setArchivingSubject(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button"
+                disabled={archiveSubmitting}
+                onClick={handleArchiveConfirm}
+              >
+                {archiveSubmitting
+                  ? 'Updating...'
+                  : archivingSubject.isArchived
+                    ? 'Confirm Unarchive'
+                    : 'Confirm Archive'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </PageSection>
     );
   }
 
@@ -97,6 +167,26 @@ export function SubjectsPage() {
       title="Subjects"
       actions={<button className="button" onClick={() => setEditing({})}><Plus size={18} />Add Subject</button>}
     >
+      {actionError && (
+        <Card style={{ marginBottom: 16 }}>
+          <div className="row" role="alert" style={{ borderBottom: 0, padding: 0 }}>
+            <p className="error-text" style={{ margin: 0 }}>
+              {actionError}
+            </p>
+            {deleteConflictSubject && (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setArchivingSubject(deleteConflictSubject)}
+              >
+                <Archive size={16} />
+                Archive Subject
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+
       {subjects === null && <Skeleton count={3} height={100} />}
 
       {subjects?.length === 0 && (
@@ -118,6 +208,7 @@ export function SubjectsPage() {
                       <div className="row" style={{ gap: 8 }}>
                         <strong>{subject.name}</strong>
                         {subject.difficulty && <Badge tone="neutral">{subject.difficulty}</Badge>}
+                        {subject.isArchived && <Badge tone="warning">Archived</Badge>}
                       </div>
                       <p className="muted">
                         {subjectCounts.topics} Topics &middot; {subjectCounts.questions} Questions &middot; {subjectCounts.resources} Resources
@@ -125,6 +216,14 @@ export function SubjectsPage() {
                     </div>
                   </Link>
                   <div className="toolbar">
+                    <button
+                      type="button"
+                      className="profile"
+                      aria-label={subject.isArchived ? `Unarchive ${subject.name}` : `Archive ${subject.name}`}
+                      onClick={() => setArchivingSubject(subject)}
+                    >
+                      {subject.isArchived ? <RotateCcw size={17} /> : <Archive size={17} />}
+                    </button>
                     <button className="profile" aria-label={`Edit ${subject.name}`} onClick={() => setEditing(subject)}><Pencil size={17} /></button>
                     <button className="profile" aria-label={`Delete ${subject.name}`} onClick={() => handleDelete(subject.id)}><Trash2 size={17} /></button>
                   </div>
@@ -142,6 +241,45 @@ export function SubjectsPage() {
           onClose={() => setEditing(null)}
           onSave={handleSave}
         />
+      )}
+      {archivingSubject && (
+        <Modal
+          titleId="archive-subject-modal-title"
+          title={archivingSubject.isArchived ? 'Unarchive Subject' : 'Archive Subject'}
+          onClose={() => {
+            if (!archiveSubmitting) setArchivingSubject(null);
+          }}
+        >
+          <div className="stack">
+            <p style={{ margin: 0 }}>
+              {archivingSubject.isArchived
+                ? `Restore "${archivingSubject.name}" to the public catalog and reopen discussions and enrollments?`
+                : `Archive "${archivingSubject.name}"? Enrolled students will still be able to read existing course discussions in read-only mode, while new enrollments and new posts/edits will be disabled.`}
+            </p>
+            <div className="toolbar" style={{ justifyContent: 'flex-end', marginBottom: 0 }}>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={archiveSubmitting}
+                onClick={() => setArchivingSubject(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button"
+                disabled={archiveSubmitting}
+                onClick={handleArchiveConfirm}
+              >
+                {archiveSubmitting
+                  ? 'Updating...'
+                  : archivingSubject.isArchived
+                    ? 'Confirm Unarchive'
+                    : 'Confirm Archive'}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </PageSection>
   );

@@ -9,6 +9,8 @@ export function mapSubjectRow(row) {
     description: row.description ?? '',
     image: row.image ?? null,
     difficulty: row.difficulty ?? null,
+    isArchived: Boolean(row.is_archived),
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -22,6 +24,8 @@ export function toSubjectResponse(subject) {
     description: subject.description ?? '',
     image: subject.image ?? null,
     difficulty: subject.difficulty ?? null,
+    isArchived: Boolean(subject.isArchived),
+    archivedAt: subject.archivedAt ?? null,
     createdAt: subject.createdAt,
     updatedAt: subject.updatedAt,
   };

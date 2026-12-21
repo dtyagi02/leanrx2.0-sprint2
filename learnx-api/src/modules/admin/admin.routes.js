@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../middleware/authMiddleware.js';
-import { validateObjectIdParam, validateQuery } from '../../middleware/validateMiddleware.js';
+import { validateBody, validateObjectIdParam, validateQuery } from '../../middleware/validateMiddleware.js';
 import { ROLES } from '../identity/identity.constants.js';
+import { getAllAdmin, setArchive } from '../subjects/subject.controller.js';
+import { archiveSubjectSchema, subjectQuerySchema } from '../subjects/subject.schema.js';
 import {
   adminQuizAttemptQuerySchema,
   quizAttemptQuerySchema,
@@ -53,6 +55,15 @@ router.get('/quiz-attempts/:attemptId', validateObjectIdParam('attemptId'), getQ
 
 // Platform reports
 router.get('/reports', getReports);
+
+// Subject archival & full admin subject list
+router.get('/subjects', validateQuery(subjectQuerySchema), getAllAdmin);
+router.patch(
+  '/subjects/:subjectId/archive',
+  validateObjectIdParam('subjectId'),
+  validateBody(archiveSubjectSchema),
+  setArchive
+);
 
 export const adminRouter = router;
 

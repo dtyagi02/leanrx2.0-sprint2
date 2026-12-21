@@ -39,11 +39,11 @@ All authenticated routes rely on the `learnx_token` HttpOnly cookie (or `Authori
 
 | Method | Endpoint | Auth / Role | Details |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/subjects` | Public | Supports `?q=&search=&difficulty=&page=&limit=`. Returns array when unpaginated, or `{ items, pagination }` when `page`/`limit` specified. |
-| `GET` | `/subjects/:id` | Public | Returns Subject by 24-hex ID (`400` invalid ID, `404` missing). |
+| `GET` | `/subjects` | Public | Supports `?q=&search=&difficulty=&page=&limit=`. Excludes archived (`is_archived = TRUE`) subjects. Returns array when unpaginated, or `{ items, pagination }` when `page`/`limit` specified. |
+| `GET` | `/subjects/:id` | Public | Returns Subject by 24-hex ID (`400` invalid ID, `404` missing). Includes `isArchived` and `archivedAt`. |
 | `POST` | `/subjects` | `ADMIN` | Body: `{ name, description?, image?, difficulty? }` -> `201`. |
 | `PUT` | `/subjects/:id` | `ADMIN` | Updates Subject fields -> `200`. |
-| `DELETE` | `/subjects/:id` | `ADMIN` | Transactionally cascades Subject, Topics, Questions, Resources, Enrollments, LessonProgress, QuizAttempts -> `204`. |
+| `DELETE` | `/subjects/:id` | `ADMIN` | Transactionally cascades Subject, Topics, Questions, Resources, Enrollments, LessonProgress, QuizAttempts when zero `discussion_posts` reference it -> `204`; otherwise returns `409 Conflict` directing Admin to archive instead (`ON DELETE RESTRICT`). |
 
 ---
 
@@ -89,7 +89,7 @@ All authenticated routes rely on the `learnx_token` HttpOnly cookie (or `Authori
 
 | Method | Endpoint | Auth / Role | Details |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/enrollments` | `STUDENT` | Body: `{ subjectId }`. Returns `201` enriched enrollment; `409` if already enrolled. |
+| `POST` | `/enrollments` | `STUDENT` | Body: `{ subjectId }`. Returns `201` enriched enrollment; `409` if already enrolled or if target Subject is archived. |
 | `GET` | `/enrollments/me` | `STUDENT` | Returns enrolled subjects with `totalTopicsCount`, `completedTopicsCount`, `progressPercent`, and `status`. |
 | `GET` | `/enrollments/check/:subjectId` | `STUDENT` | Returns `{ enrolled: boolean, enrollment }`. |
 | `GET` | `/enrollments/:id` | `STUDENT` | Owner-only (`403` if another student's enrollment). |
@@ -145,6 +145,8 @@ All `/api/admin/*` endpoints require `ADMIN` role (`403` for students).
 | `GET` | `/admin/quiz-attempts` | Lists quiz attempts platform-wide with optional filters. |
 | `GET` | `/admin/quiz-attempts/:attemptId` | Returns single quiz attempt details. |
 | `GET` | `/admin/reports` | Returns `{ summary, subjects, topics }` with enrollment counts, completed courses, quiz averages, and topic `< 60%` weakness counts. |
+| `GET` | `/admin/subjects` | Lists all subjects including archived (`isArchived: true`) for Admin management. |
+| `PATCH` | `/admin/subjects/:subjectId/archive` | Body: `{ archived: boolean }`. Sets `is_archived` and `archived_at` (`NOW()` or `NULL`) while preserving enrollments, progress, and discussions. |
 
 ---
 
@@ -226,3 +228,17 @@ All `/api/social/*` endpoints require an authenticated, non-blocked `STUDENT` se
 | `DELETE` | `/social/follows/:studentId` | `STUDENT` | Idempotently removes follow relationship inside `withPgTransaction()`. Returns `{ followingStudentId, following: false, followersCount, followingCount }`. |
 | `GET` | `/social/follows/:studentId/followers` | `STUDENT` | Query: `?limit=20&cursor=` (`limit` `1..50`). Returns active student followers ordered by `(created_at DESC, follower_id DESC)` with `{ createdAt, id }` keyset cursor. |
 | `GET` | `/social/follows/:studentId/following` | `STUDENT` | Query: `?limit=20&cursor=` (`limit` `1..50`). Returns active followed students ordered by `(created_at DESC, following_id DESC)` with `{ createdAt, id }` keyset cursor. |
+
+---
+
+## Social Posts & Subject Discussions (`/api/social/posts/*`)
+
+All `/api/social/posts*` routes require an authenticated, non-blocked `STUDENT` session (`ADMIN` accounts receive `403`).
+
+| Method | Endpoint | Auth / Role | Details |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/social/posts` | `STUDENT` | Rate-limited. Strict body: `{ scope: "GENERAL"\|"SUBJECT", subjectId?, title (1..180), body (1..4000) }`. `GENERAL` forbids `subjectId`; `SUBJECT` requires valid `subjectId` (`404` missing, `403` unenrolled, `409` archived). |
+| `GET` | `/social/posts` | `STUDENT` | Query: `?feed=general\|subject&subjectId=&limit=20&cursor=` (`limit` `1..50`). Ordered `created_at DESC, id DESC` with `{ createdAt, id }` cursor. `subject` feed enforces eligible enrollment (`ENROLLED`, `IN_PROGRESS`, `COMPLETED`) and allows read-only access on archived subjects. |
+| `GET` | `/social/posts/:postId` | `STUDENT` | UUID `postId`. Enforces `SUBJECT` enrollment (`403`) *before* active check (`404`). |
+| `PATCH` | `/social/posts/:postId` | `STUDENT` | Rate-limited. Strict body: `{ title?, body? }`. Enforces enrollment (`403`), active (`404`), writable non-archived subject (`409`), and author ownership (`403`). |
+| `DELETE` | `/social/posts/:postId` | `STUDENT` | Rate-limited. Soft-deletes post (`deleted_at = NOW()`, `deleted_by = req.user.pgId`). Same deterministic `403`/`404`/`409`/`403` checks. |

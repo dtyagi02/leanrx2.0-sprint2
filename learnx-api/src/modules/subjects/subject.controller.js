@@ -4,11 +4,11 @@ import {
   deleteSubjectCascade,
   getSubjectById,
   listSubjects,
+  setSubjectArchivedStatus,
   updateSubject,
 } from './subject.service.js';
 
-export const getAll = asyncHandler(async (req, res) => {
-  const result = await listSubjects(req.validatedQuery || {});
+function sendSubjectList(res, result) {
   if (!result.paginated) {
     res.set('X-Total-Count', String(result.items.length));
     return res.status(200).json(result.items);
@@ -19,6 +19,19 @@ export const getAll = asyncHandler(async (req, res) => {
     items: result.items,
     pagination: result.pagination,
   });
+}
+
+export const getAll = asyncHandler(async (req, res) => {
+  const result = await listSubjects(req.validatedQuery || {});
+  return sendSubjectList(res, result);
+});
+
+export const getAllAdmin = asyncHandler(async (req, res) => {
+  const result = await listSubjects({
+    ...(req.validatedQuery || {}),
+    includeArchived: true,
+  });
+  return sendSubjectList(res, result);
 });
 
 export const getById = asyncHandler(async (req, res) => {
@@ -39,4 +52,9 @@ export const update = asyncHandler(async (req, res) => {
 export const remove = asyncHandler(async (req, res) => {
   await deleteSubjectCascade(req.params.id);
   res.status(204).send();
+});
+
+export const setArchive = asyncHandler(async (req, res) => {
+  const updated = await setSubjectArchivedStatus(req.params.subjectId, req.body.archived);
+  res.status(200).json(updated);
 });

@@ -21,6 +21,12 @@ export const subjectService = {
     return apiClient.toFrontendList(items);
   },
 
+  async getAllAdmin(options = {}) {
+    const response = await apiClient.request('/admin/subjects', options);
+    const items = Array.isArray(response) ? response : response?.items || [];
+    return apiClient.toFrontendList(items);
+  },
+
   async search(filters = {}, options = {}) {
     const query = buildSubjectQuery(filters);
     const response = await apiClient.request(`/subjects${query}`, options);
@@ -63,5 +69,13 @@ export const subjectService = {
 
   async remove(id) {
     await apiClient.request(`/subjects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async setArchived(id, archived) {
+    const updated = await apiClient.request(`/admin/subjects/${encodeURIComponent(id)}/archive`, {
+      method: 'PATCH',
+      body: JSON.stringify({ archived: Boolean(archived) }),
+    });
+    return apiClient.toFrontend(updated);
   },
 };

@@ -77,7 +77,7 @@ export function SubjectsPage() {
         await refresh();
       }
     } catch (err) {
-      if (err?.status === 409) {
+      if (err?.status === 409 && !/archived/i.test(err?.message || '')) {
         await refresh();
       } else {
         setActionError(err?.message || 'Unable to enroll in this subject.');

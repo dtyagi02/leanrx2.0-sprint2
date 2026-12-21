@@ -23,6 +23,8 @@ export const typeDefs = /* GraphQL */ `
     description: String
     image: String
     difficulty: String
+    isArchived: Boolean
+    archivedAt: DateTime
     createdAt: DateTime
     updatedAt: DateTime
   }
@@ -64,6 +66,8 @@ export const typeDefs = /* GraphQL */ `
     question: String!
     options: [String!]!
     difficulty: String
+    isArchived: Boolean
+    archivedAt: DateTime
     createdAt: DateTime
     updatedAt: DateTime
   }

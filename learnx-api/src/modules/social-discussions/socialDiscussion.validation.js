@@ -1,0 +1,100 @@
+import { z } from 'zod';
+import { isValidObjectId } from '../../utils/objectId.js';
+import { DISCUSSION_SCOPES } from './socialDiscussion.constants.js';
+
+export const createPostSchema = z
+  .object({
+    scope: z.enum([DISCUSSION_SCOPES.GENERAL, DISCUSSION_SCOPES.SUBJECT]),
+    subjectId: z.string().trim().nullable().optional(),
+    title: z
+      .string({ required_error: 'Title is required' })
+      .trim()
+      .min(1, 'Title is required')
+      .max(180, 'Title must be at most 180 characters'),
+    body: z
+      .string({ required_error: 'Body is required' })
+      .trim()
+      .min(1, 'Body is required')
+      .max(4000, 'Body must be at most 4000 characters'),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const normalizedSubjectId = data.subjectId || null;
+    if (data.scope === DISCUSSION_SCOPES.GENERAL && normalizedSubjectId !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['subjectId'],
+        message: 'GENERAL posts must not specify a subjectId',
+      });
+    }
+    if (data.scope === DISCUSSION_SCOPES.SUBJECT) {
+      if (!normalizedSubjectId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['subjectId'],
+          message: 'subjectId is required for SUBJECT posts',
+        });
+      } else if (!isValidObjectId(normalizedSubjectId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['subjectId'],
+          message: 'Invalid subjectId format',
+        });
+      }
+    }
+  })
+  .transform((data) => ({
+    ...data,
+    subjectId: data.scope === DISCUSSION_SCOPES.GENERAL ? null : data.subjectId,
+  }));
+
+export const updatePostSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Title is required')
+      .max(180, 'Title must be at most 180 characters')
+      .optional(),
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Body is required')
+      .max(4000, 'Body must be at most 4000 characters')
+      .optional(),
+  })
+  .strict()
+  .refine((data) => data.title !== undefined || data.body !== undefined, {
+    message: 'At least one field (title or body) is required',
+  });
+
+export const listPostsQuerySchema = z
+  .object({
+    feed: z.enum(['general', 'subject']).default('general'),
+    subjectId: z.string().trim().optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    cursor: z.string().trim().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.feed === 'subject') {
+      if (!data.subjectId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['subjectId'],
+          message: 'subjectId is required when feed is subject',
+        });
+      } else if (!isValidObjectId(data.subjectId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['subjectId'],
+          message: 'Invalid subjectId format',
+        });
+      }
+    } else if (data.subjectId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['subjectId'],
+        message: 'subjectId is only supported when feed is subject',
+      });
+    }
+  });

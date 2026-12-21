@@ -92,7 +92,7 @@ export const enrollInSubjectThunk = createAsyncThunk(
       await dispatch(fetchStudentWorkspace());
       return created;
     } catch (err) {
-      if (err?.status === 409) {
+      if (err?.status === 409 && !/archived/i.test(err?.message || '')) {
         await dispatch(fetchStudentWorkspace());
         return null;
       }

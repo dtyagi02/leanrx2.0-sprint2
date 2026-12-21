@@ -129,4 +129,66 @@ describe('socialService', () => {
     );
     expect(unfollowed.following).toBe(false);
   });
+
+  it('creates, lists, fetches, updates, and soft-deletes discussion posts', async () => {
+    const POST_UUID = '11111111-1111-4111-8111-111111111111';
+    const SUBJECT_ID = '65f1a2b3c4d5e6f7a8b9c0d9';
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: () =>
+        Promise.resolve({
+          id: POST_UUID,
+          scope: 'SUBJECT',
+          subjectId: SUBJECT_ID,
+          title: 'Course Q1',
+          body: 'Question body',
+        }),
+    });
+    const created = await socialService.createPost({
+      scope: 'SUBJECT',
+      subjectId: SUBJECT_ID,
+      title: 'Course Q1',
+      body: 'Question body',
+    });
+    expect(created.subjectId).toBe(SUBJECT_ID);
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining('/social/posts'),
+      expect.objectContaining({ method: 'POST', credentials: 'include' })
+    );
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          items: [{ id: POST_UUID, scope: 'SUBJECT', subjectId: SUBJECT_ID, title: 'Course Q1' }],
+          nextCursor: 'next-c',
+          hasNextPage: true,
+        }),
+    });
+    const list = await socialService.listPosts({ feed: 'subject', subjectId: SUBJECT_ID, limit: 20 });
+    expect(list.hasNextPage).toBe(true);
+    expect(list.items[0].id).toBe(POST_UUID);
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ id: POST_UUID, title: 'Edited Title', body: 'Edited body' }),
+    });
+    const updated = await socialService.updatePost(POST_UUID, {
+      title: 'Edited Title',
+      body: 'Edited body',
+    });
+    expect(updated.title).toBe('Edited Title');
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ id: POST_UUID, deleted: true }),
+    });
+    const deleted = await socialService.deletePost(POST_UUID);
+    expect(deleted.deleted).toBe(true);
+  });
 });

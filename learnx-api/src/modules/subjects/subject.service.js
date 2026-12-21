@@ -14,9 +14,15 @@ async function ensureUniqueSubjectName(name, excludePgId = null, executor = null
   }
 }
 
-export async function listSubjects({ q, search, difficulty, page, limit } = {}) {
+export async function listSubjects({ q, search, difficulty, page, limit, includeArchived = false } = {}) {
   const searchTerm = q || search;
-  const result = await subjectRepository.list({ searchTerm, difficulty, page, limit });
+  const result = await subjectRepository.list({
+    searchTerm,
+    difficulty,
+    page,
+    limit,
+    includeArchived,
+  });
   const items = result.items.map(toSubjectResponse);
 
   if (!result.paginated) {
@@ -66,12 +72,32 @@ export async function updateSubject(id, payload) {
   return toSubjectResponse(updated);
 }
 
+export async function setSubjectArchivedStatus(id, archived) {
+  const existing = await subjectRepository.findByLegacyMongoId(id);
+  if (!existing) {
+    throw notFound(`Subject ${id} not found`);
+  }
+
+  const updated = await withPgTransaction(async (client) => {
+    const row = await subjectRepository.setArchivedById(existing.id, archived, {
+      executor: client,
+    });
+    if (!row) {
+      throw notFound(`Subject ${id} not found`);
+    }
+    return row;
+  });
+
+  return toSubjectResponse(updated);
+}
+
 /**
  * Atomically deletes a Subject and all dependent PostgreSQL records (Topics,
  * TopicPrerequisites, Questions, Resources, Enrollments, LessonProgress,
  * LessonResourceCompletions, QuizAttempts, QuizAttemptTopicScores, and
  * QuizAttemptQuestionResults) via ON DELETE CASCADE inside `withPgTransaction`.
  * Intentionally removes historical QuizAttempts belonging to the deleted Subject.
+ * Rejected with 409 Conflict if discussion_posts reference the Subject.
  */
 export async function deleteSubjectCascade(id) {
   const existing = await subjectRepository.findByLegacyMongoId(id);

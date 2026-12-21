@@ -13,6 +13,7 @@ import { adminEnrollmentRouter, enrollmentRouter } from './modules/enrollments/e
 import { createGraphqlRouter } from './modules/graphql/graphql.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { createSocialFollowRouter } from './modules/social-follows/socialFollow.routes.js';
+import { createSocialPostRouter } from './modules/social-discussions/socialDiscussion.routes.js';
 import { createSocialProfileRouter } from './modules/social-profiles/socialProfile.routes.js';
 import { progressRouter } from './modules/progress/progress.routes.js';
 import { questionRouter } from './modules/questions/question.routes.js';
@@ -66,6 +67,10 @@ export function createApp(options = {}) {
   app.use(
     '/api/social/follows',
     createSocialFollowRouter({ socialWriteRateLimitMax: options.socialWriteRateLimitMax })
+  );
+  app.use(
+    '/api/social/posts',
+    createSocialPostRouter({ socialWriteRateLimitMax: options.socialWriteRateLimitMax })
   );
   app.use('/api/admin', adminEnrollmentRouter);
   app.use('/api/admin', adminRouter);

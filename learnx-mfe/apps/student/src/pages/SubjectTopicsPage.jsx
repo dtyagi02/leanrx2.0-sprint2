@@ -23,7 +23,11 @@ export function SubjectTopicsPage() {
 
   if (!data) return <PageSection eyebrow="Subject" title="Loading&hellip;"><Skeleton count={4} /></PageSection>;
 
-  const subject = data.subjects.find((s) => s.id === subjectId);
+  const enrollmentList = Array.isArray(data.enrollments) ? data.enrollments : null;
+  const enrollment = enrollmentList
+    ? enrollmentList.find((item) => item.subjectId === subjectId)
+    : null;
+  const subject = data.subjects.find((s) => s.id === subjectId) || enrollment?.subject;
   if (!subject) {
     return (
       <PageSection eyebrow="Subject" title="Subject not found">
@@ -37,11 +41,6 @@ export function SubjectTopicsPage() {
     );
   }
 
-  const enrollmentList = Array.isArray(data.enrollments) ? data.enrollments : null;
-  const enrollment = enrollmentList
-    ? enrollmentList.find((item) => item.subjectId === subjectId)
-    : null;
-
   async function handleEnroll() {
     setEnrolling(true);
     setEnrollError(null);
@@ -53,7 +52,7 @@ export function SubjectTopicsPage() {
         await refresh();
       }
     } catch (err) {
-      if (err?.status === 409) {
+      if (err?.status === 409 && !/archived/i.test(err?.message || '')) {
         await refresh();
       } else {
         setEnrollError(err?.message || 'Unable to enroll in this subject.');
@@ -103,6 +102,7 @@ export function SubjectTopicsPage() {
           <div style={{ flex: 1 }}>
             <div className="row" style={{ gap: 8 }}>
               <strong>{subject.name}</strong>
+              {subject.isArchived && <Badge tone="warning">Archived</Badge>}
               {enrollment && (
                 <Badge tone={enrollment.status === 'COMPLETED' ? 'success' : 'neutral'}>
                   {enrollment.status === 'COMPLETED' ? 'Completed' : enrollment.status === 'IN_PROGRESS' ? 'In Progress' : 'Enrolled'}
@@ -120,9 +120,14 @@ export function SubjectTopicsPage() {
             )}
           </div>
         </div>
-        <Link className="button" to={`/student/quiz/subject/${subjectId}`} style={{ marginTop: 16 }}>
-          Take Subject Quiz
-        </Link>
+        <div className="toolbar" style={{ marginTop: 16, gap: 10 }}>
+          <Link className="button" to={`/student/quiz/subject/${subjectId}`}>
+            Take Subject Quiz
+          </Link>
+          <Link className="button secondary" to={`/student/subjects/${subjectId}/discussions`}>
+            Course Discussions
+          </Link>
+        </div>
       </Card>
 
       <div className="list" style={{ marginTop: 18 }}>

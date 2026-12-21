@@ -74,4 +74,43 @@ export const socialService = {
     );
     return normalizeCursorPage(data);
   },
+
+  async createPost({ scope, subjectId = null, title, body }) {
+    const post = await apiClient.request('/social/posts', {
+      method: 'POST',
+      body: JSON.stringify({ scope, subjectId, title, body }),
+    });
+    return apiClient.toFrontend(post, ['subjectId']);
+  },
+
+  async listPosts({ feed = 'general', subjectId, limit, cursor } = {}) {
+    const qs = buildQueryString({ feed, subjectId, limit, cursor });
+    const data = await apiClient.request(`/social/posts${qs}`);
+    return {
+      items: Array.isArray(data?.items)
+        ? data.items.map((item) => apiClient.toFrontend(item, ['subjectId']))
+        : [],
+      nextCursor: data?.nextCursor ?? null,
+      hasNextPage: Boolean(data?.hasNextPage),
+    };
+  },
+
+  async getPost(postId) {
+    const post = await apiClient.request(`/social/posts/${encodeURIComponent(postId)}`);
+    return apiClient.toFrontend(post, ['subjectId']);
+  },
+
+  async updatePost(postId, payload) {
+    const post = await apiClient.request(`/social/posts/${encodeURIComponent(postId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return apiClient.toFrontend(post, ['subjectId']);
+  },
+
+  async deletePost(postId) {
+    return apiClient.request(`/social/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    });
+  },
 };

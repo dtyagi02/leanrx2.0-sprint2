@@ -2,7 +2,7 @@
 // file so Shell.jsx doesn't have to know about every page individually.
 
 import {
-  LayoutDashboard, BookOpen, Users, BarChart3, Settings, Route, History, User,
+  LayoutDashboard, BookOpen, Users, BarChart3, Settings, Route, History, User, MessageSquare,
 } from 'lucide-react';
 
 export const adminNavItems = [
@@ -19,5 +19,6 @@ export const studentNavItems = [
   { label: 'Learning Path', to: '/student/learning-path', icon: Route },
   { label: 'Progress', to: '/student/progress', icon: BarChart3 },
   { label: 'Quiz History', to: '/student/quiz-history', icon: History },
+  { label: 'Community', to: '/student/community', icon: MessageSquare },
   { label: 'Profile', to: '/student/profile', icon: User },
 ];

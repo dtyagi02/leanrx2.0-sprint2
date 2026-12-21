@@ -1,0 +1,186 @@
+import { resolvePgExecutor, translatePgConstraintError } from '../../utils/pgRepositoryUtils.js';
+import { assertUuid } from '../../utils/uuid.js';
+import {
+  DISCUSSION_SCOPES,
+  ELIGIBLE_DISCUSSION_ENROLLMENT_STATUSES,
+} from './socialDiscussion.constants.js';
+
+const POST_SELECT = `
+  p.id,
+  p.author_id AS "authorId",
+  a.legacy_mongo_id AS "authorLegacyMongoId",
+  a.username AS "authorUsername",
+  a.name AS "authorName",
+  p.scope,
+  p.subject_id AS "subjectId",
+  s.legacy_mongo_id AS "subjectLegacyMongoId",
+  s.name AS "subjectName",
+  s.difficulty AS "subjectDifficulty",
+  COALESCE(s.is_archived, FALSE) AS "subjectIsArchived",
+  p.title,
+  p.body,
+  p.deleted_at AS "deletedAt",
+  p.deleted_by AS "deletedBy",
+  p.created_at AS "createdAt",
+  p.updated_at AS "updatedAt"
+`;
+
+const POST_FROM = `
+  FROM discussion_posts p
+  LEFT JOIN users a ON a.id = p.author_id
+  LEFT JOIN subjects s ON s.id = p.subject_id
+`;
+
+export async function findEligibleEnrollment(studentPgId, subjectPgId, { executor } = {}) {
+  assertUuid(studentPgId, 'studentPgId');
+  assertUuid(subjectPgId, 'subjectPgId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    `
+      SELECT id, status
+      FROM enrollments
+      WHERE student_id = $1::uuid
+        AND subject_id = $2::uuid
+        AND status = ANY($3::enrollment_status[])
+      LIMIT 1
+    `,
+    [studentPgId, subjectPgId, ELIGIBLE_DISCUSSION_ENROLLMENT_STATUSES]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function createPost(
+  { authorPgId, scope, subjectPgId = null, title, body },
+  { executor } = {}
+) {
+  assertUuid(authorPgId, 'authorPgId');
+  if (subjectPgId !== null && subjectPgId !== undefined) {
+    assertUuid(subjectPgId, 'subjectPgId');
+  }
+  const db = resolvePgExecutor(executor);
+  try {
+    const inserted = await db.query(
+      `
+        INSERT INTO discussion_posts (author_id, scope, subject_id, title, body)
+        VALUES ($1::uuid, $2::discussion_scope, $3::uuid, $4, $5)
+        RETURNING id
+      `,
+      [authorPgId, scope, subjectPgId ?? null, String(title).trim(), String(body).trim()]
+    );
+    return findPostWithSubjectById(inserted.rows[0].id, { executor: db });
+  } catch (err) {
+    throw translatePgConstraintError(err);
+  }
+}
+
+export async function findPostWithSubjectById(postPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    `
+      SELECT ${POST_SELECT}
+      ${POST_FROM}
+      WHERE p.id = $1::uuid
+      LIMIT 1
+    `,
+    [postPgId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function listPostsByFeed(
+  { scope, subjectPgId = null, limit = 20, cursor = null },
+  { executor } = {}
+) {
+  if (scope === DISCUSSION_SCOPES.SUBJECT) {
+    assertUuid(subjectPgId, 'subjectPgId');
+  }
+  const db = resolvePgExecutor(executor);
+  const params = [scope];
+  const conditions = ['p.scope = $1::discussion_scope', 'p.deleted_at IS NULL'];
+
+  if (scope === DISCUSSION_SCOPES.SUBJECT) {
+    params.push(subjectPgId);
+    conditions.push(`p.subject_id = $${params.length}::uuid`);
+  }
+
+  if (cursor) {
+    params.push(cursor.createdAt, cursor.id);
+    const createdAtParam = params.length - 1;
+    const idParam = params.length;
+    conditions.push(`(p.created_at, p.id) < ($${createdAtParam}::timestamptz, $${idParam}::uuid)`);
+  }
+
+  params.push(limit + 1);
+  const limitParam = params.length;
+
+  const result = await db.query(
+    `
+      SELECT ${POST_SELECT}
+      ${POST_FROM}
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY p.created_at DESC, p.id DESC
+      LIMIT $${limitParam}
+    `,
+    params
+  );
+
+  return result.rows;
+}
+
+export async function updatePostById(postPgId, { title, body }, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  const db = resolvePgExecutor(executor);
+  const assignments = [];
+  const params = [postPgId];
+
+  if (title !== undefined) {
+    params.push(String(title).trim());
+    assignments.push(`title = $${params.length}`);
+  }
+  if (body !== undefined) {
+    params.push(String(body).trim());
+    assignments.push(`body = $${params.length}`);
+  }
+
+  if (assignments.length > 0) {
+    await db.query(
+      `
+        UPDATE discussion_posts
+        SET ${assignments.join(', ')}
+        WHERE id = $1::uuid
+          AND deleted_at IS NULL
+      `,
+      params
+    );
+  }
+
+  return findPostWithSubjectById(postPgId, { executor: db });
+}
+
+export async function softDeletePostById(postPgId, deletedByPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  assertUuid(deletedByPgId, 'deletedByPgId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    `
+      UPDATE discussion_posts
+      SET deleted_at = NOW(),
+          deleted_by = $2::uuid
+      WHERE id = $1::uuid
+        AND deleted_at IS NULL
+      RETURNING id, deleted_at AS "deletedAt"
+    `,
+    [postPgId, deletedByPgId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export const socialDiscussionRepository = {
+  findEligibleEnrollment,
+  createPost,
+  findPostWithSubjectById,
+  listPostsByFeed,
+  updatePostById,
+  softDeletePostById,
+};

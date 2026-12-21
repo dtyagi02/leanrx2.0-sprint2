@@ -24,8 +24,9 @@ Browser (localhost:5000)
 ## 2. Frontend API & State Layer (`packages/shared`)
 
 - [apiClient.js](file:///C:/Users/DevanshTyagi/OneDrive%20-%20Academian%20India%20Private%20Limited/Desktop/learnXassig2/learnx-mfe/packages/shared/src/services/apiClient.js): Central `fetch` client (`credentials: 'include'`), configurable `VITE_API_BASE_URL` (default `http://localhost:8080/api`), string ObjectId preservation, `fieldErrors` extraction, and `learnx:unauthorized` event dispatch on `401` or blocked-account `403`.
-- Entity & LMS services: `authService.js`, `graphqlService.js` (`POST /api/graphql` student workspace consolidation), `subjectService.js`, `topicService.js`, `questionService.js`, `resourceService.js`, `enrollmentService.js`, `progressService.js`, `analyticsService.js`, `studentService.js`, `learningPathService.js`, `socialService.js` (`/api/social/profiles/*` and `/api/social/follows/*`).
+- Entity & LMS services: `authService.js`, `graphqlService.js` (`POST /api/graphql` student workspace consolidation), `subjectService.js`, `topicService.js`, `questionService.js`, `resourceService.js`, `enrollmentService.js`, `progressService.js`, `analyticsService.js`, `studentService.js`, `learningPathService.js`, `socialService.js` (`/api/social/profiles/*`, `/api/social/follows/*`, `/api/social/posts/*`).
 - `apps/student/src/store/studentDataSlice.js`: Loads the student workspace (`subjects`, `enrollments`, `topics`, `questions`, `resources`, `progress`, `attempts`, `analytics`) in one `graphqlService.getStudentWorkspace()` request while keeping mutations (`enroll`, `completeResource`, `completeTopic`, `recordAttempt`) and `analyticsService` fallback on REST.
+- `apps/student/src/store/socialSlice.js`: Manages community and subject discussion feeds (`feedsByKey`) and single-post detail state (`activePost`), clearing cleanly via `resetSocialData()` on logout or unauthenticated state.
 - `useAuth.js`: Resolves current user via `GET /api/auth/me` on mount and clears local session state upon `learnx:unauthorized`.
 - `RoleAccessDenied.jsx` & `NotFoundPage.jsx`: Explicit UI handling for role mismatches across `/admin/*` vs `/student/*` and unknown routes (`*`).
 
@@ -46,18 +47,19 @@ Browser (localhost:5000)
 - **Input sanitization** (`sanitizeRequest`): Recursively strips keys starting with `$` or containing `.` from `body`, `query`, and `params`.
 - **RBAC** (`requireRole`): Separates `STUDENT` routes (including `POST /api/graphql` `studentWorkspace` and `/api/social/*` social endpoints) from `ADMIN` endpoints (`/api/admin/*`, curriculum `POST/PUT/DELETE`). `ADMIN` accounts and blocked students are forbidden (`403`) on `/api/social/*`, and inactive/`ADMIN` accounts are excluded from social profile lookups, student search, and follower/following lists.
 - **GraphQL Security (`src/modules/graphql/`)**: Read-only `Query.studentWorkspace` (no `Mutation` type), `StudentQuestion` type excludes `correctAnswer`/`explanation`, per-request memoized enrollment scoping avoids N+1 enrollment lookups, and validation rules cap depth (`7`), complexity (`1000`), and aliases (`40`).
-- **Enrollment Guard** (`requireEnrollmentFor`): Ensures `STUDENT` users have an `Enrollment` document before accessing `/api/topics`, `/api/questions`, `/api/resources`, and `/api/progress` (admins bypass).
+- **Enrollment Guard** (`requireEnrollmentFor` & `assertSubjectDiscussionAccess`): Ensures `STUDENT` users have an `Enrollment` record before accessing `/api/topics`, `/api/questions`, `/api/resources`, and `/api/progress` (admins bypass), while `assertSubjectDiscussionAccess` enforces `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` across all `SUBJECT` discussion feeds and posts (including read-only access on archived subjects and `409` write rejection when archived).
 - **Object-Level Ownership**: Enrollments, progress reports, and quiz attempts verify `studentId === req.user.id`.
 
 ---
 
-## 4. Database Schema & Relationships (`learnx-api`, PostgreSQL `0001`–`0006`)
+## 4. Database Schema & Relationships (`learnx-api`, PostgreSQL `0001`–`0007`)
 
 All entities are stored in PostgreSQL with `UUID` primary keys internally and unique 24-character hex compatibility IDs (`legacy_mongo_id`) exposed over REST and GraphQL:
 
 - **Users (`users`)**: `username` (case-insensitive unique index), `name`, `bio` (`VARCHAR(300) DEFAULT ''`, `chk_users_bio_length`, plus `idx_users_active_students_search_keyset` in `0006`), `password_hash`, `role` (`ADMIN` | `STUDENT`), `blocked`, `token_version`.
 - **Social Follows (`student_follows`)**: Composite primary key `(follower_id, following_id)`, self-follow prevention constraint (`chk_student_follows_no_self_follow`), and descending cursor indexes (`idx_student_follows_follower_created`, `idx_student_follows_following_created`) added in `0006`.
-- **Subjects (`subjects`)**: `name` (case-insensitive unique index), `description`, `difficulty` (`Beginner` | `Intermediate` | `Advanced`), `image`.
+- **Subjects (`subjects`)**: `name` (case-insensitive unique index), `description`, `difficulty` (`Beginner` | `Intermediate` | `Advanced`), `image`, plus archival columns (`is_archived`, `archived_at`, `chk_subjects_archive_consistency`, `idx_subjects_active_difficulty`) added in `0007`.
+- **Discussion Posts (`discussion_posts`)**: `UUID` primary key, `author_id` (`ON DELETE SET NULL`), `scope` (`GENERAL` | `SUBJECT`), `subject_id` (`ON DELETE RESTRICT` preserving discussion history), `title`, `body`, soft-delete columns (`deleted_at`, `deleted_by`, `chk_posts_soft_delete_consistency`), partial feed indexes, and `trg_discussion_posts_set_updated_at` trigger added in `0007`.
 - **Topics (`topics`, `topic_prerequisites`)**: belongs to `subjects` (`subject_id`), ordered by `display_order`, optional `difficulty`, `estimated_minutes`, plus normalized prerequisite foreign keys in `topic_prerequisites`.
 - **Questions (`questions`)**: belongs to `subjects` & `topics` (`subject_id`, `topic_id`), 4 options, `correct_answer` (`0..3`), `explanation`, `difficulty`. Student endpoints omit `correctAnswer` and `explanation`.
 - **Resources (`resources`)**: belongs to `topics` (`topic_id`), `title`, `type`, `url`, `estimated_minutes`, `description`.

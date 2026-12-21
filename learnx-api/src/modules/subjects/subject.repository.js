@@ -1,3 +1,4 @@
+import { conflict } from '../../utils/ApiError.js';
 import { assertObjectId } from '../../utils/objectId.js';
 import {
   escapeSqlLikePattern,
@@ -14,6 +15,8 @@ const SUBJECT_COLUMNS = `
   description,
   image,
   difficulty,
+  is_archived,
+  archived_at,
   created_at,
   updated_at
 `;
@@ -112,10 +115,17 @@ export async function findByNameCaseInsensitive(name, { excludeId = null, execut
   return mapSubjectRow(result.rows[0]);
 }
 
-export async function list({ searchTerm, difficulty, page, limit } = {}, { executor } = {}) {
+export async function list(
+  { searchTerm, difficulty, page, limit, includeArchived = false } = {},
+  { executor } = {}
+) {
   const db = resolvePgExecutor(executor);
   const conditions = [];
   const params = [];
+
+  if (!includeArchived) {
+    conditions.push('is_archived = FALSE');
+  }
 
   if (searchTerm) {
     params.push(`%${escapeSqlLikePattern(searchTerm)}%`);
@@ -189,14 +199,41 @@ export async function updateById(
   }
 }
 
-export async function deleteById(id, { executor } = {}) {
+export async function setArchivedById(id, archived, { executor } = {}) {
   assertUuid(id, 'subjectId');
   const db = resolvePgExecutor(executor);
   const result = await db.query(
-    `DELETE FROM subjects WHERE id = $1 RETURNING ${SUBJECT_COLUMNS}`,
-    [id]
+    `
+      UPDATE subjects
+      SET is_archived = $2,
+          archived_at = CASE WHEN $2 THEN NOW() ELSE NULL END
+      WHERE id = $1
+      RETURNING ${SUBJECT_COLUMNS}
+    `,
+    [id, Boolean(archived)]
   );
   return mapSubjectRow(result.rows[0]);
+}
+
+export async function deleteById(id, { executor } = {}) {
+  assertUuid(id, 'subjectId');
+  const db = resolvePgExecutor(executor);
+  try {
+    const result = await db.query(
+      `DELETE FROM subjects WHERE id = $1 RETURNING ${SUBJECT_COLUMNS}`,
+      [id]
+    );
+    return mapSubjectRow(result.rows[0]);
+  } catch (err) {
+    if (
+      (err?.code === '23001' || err?.code === '23503') &&
+      (err.table === 'discussion_posts' ||
+        String(err.constraint || '') === 'discussion_posts_subject_id_fkey')
+    ) {
+      throw conflict('Subject has discussion history; archive the subject instead');
+    }
+    throw err;
+  }
 }
 
 export async function countAll({ executor } = {}) {
@@ -258,6 +295,7 @@ export const subjectRepository = {
   findByNameCaseInsensitive,
   list,
   updateById,
+  setArchivedById,
   deleteById,
   countAll,
   insertBackfilled,

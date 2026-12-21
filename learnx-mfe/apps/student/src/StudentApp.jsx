@@ -16,10 +16,14 @@ import { QuizHistoryPage } from './pages/QuizHistoryPage.jsx';
 import { QuizAttemptDetailsPage } from './pages/QuizAttemptDetailsPage.jsx';
 import { StudentProfilePage } from './pages/StudentProfilePage.jsx';
 import { FollowConnectionsPage } from './pages/FollowConnectionsPage.jsx';
+import { CommunityFeedPage } from './pages/CommunityFeedPage.jsx';
+import { SubjectDiscussionsPage } from './pages/SubjectDiscussionsPage.jsx';
+import { PostDetailPage } from './pages/PostDetailPage.jsx';
 import { AuthPage } from './pages/AuthPage.jsx';
 import { useAuth } from '@shared/useAuth.js';
 import { studentStore } from './store/store.js';
 import { resetStudentData } from './store/studentDataSlice.js';
+import { resetSocialData } from './store/socialSlice.js';
 
 function StudentWorkspace() {
   const dispatch = useDispatch();
@@ -28,11 +32,13 @@ function StudentWorkspace() {
   useEffect(() => {
     if (!user || user.role !== 'STUDENT') {
       dispatch(resetStudentData());
+      dispatch(resetSocialData());
     }
   }, [dispatch, user?.id, user?.role]);
 
   async function handleSignOut() {
     dispatch(resetStudentData());
+    dispatch(resetSocialData());
     await signOut();
   }
 
@@ -56,6 +62,7 @@ function StudentWorkspace() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="subjects/:subjectId" element={<SubjectTopicsPage />} />
+        <Route path="subjects/:subjectId/discussions" element={<SubjectDiscussionsPage />} />
         <Route path="topics/:topicId" element={<TopicPage />} />
         <Route path="quiz/:topicId" element={<QuizPage />} />
         <Route path="quiz/subject/:subjectId" element={<QuizPage />} />
@@ -64,6 +71,8 @@ function StudentWorkspace() {
         <Route path="learning-path" element={<LearningPathPage />} />
         <Route path="quiz-history" element={<QuizHistoryPage />} />
         <Route path="quiz-history/:attemptId" element={<QuizAttemptDetailsPage />} />
+        <Route path="community" element={<CommunityFeedPage />} />
+        <Route path="posts/:postId" element={<PostDetailPage />} />
         <Route path="profile" element={<StudentProfilePage />} />
         <Route path="profile/:studentId" element={<StudentProfilePage />} />
         <Route path="profile/:studentId/followers" element={<FollowConnectionsPage mode="followers" />} />

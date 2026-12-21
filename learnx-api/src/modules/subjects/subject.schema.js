@@ -49,3 +49,12 @@ export const subjectQuerySchema = z.object({
   page: optionalPositiveInt('page', 10000),
   limit: optionalPositiveInt('limit', MAX_SUBJECT_PAGE_SIZE),
 });
+
+export const archiveSubjectSchema = z
+  .object({
+    archived: z.boolean({
+      required_error: 'archived must be a boolean',
+      invalid_type_error: 'archived must be a boolean',
+    }),
+  })
+  .strict();

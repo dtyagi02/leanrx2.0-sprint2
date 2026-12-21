@@ -3,14 +3,14 @@
 ```mermaid
 flowchart LR
   P0["Social Phase 0<br/>LMS Verification<br/>(Complete)"]
-  P1["Social Phase 1 / 1.1<br/>Architecture & Revisions<br/>(Current)"]
-  P2["Social Phase 2<br/>Profiles & Follows<br/>(0006)"]
-  P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(0007)"]
-  P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(0008)"]
-  P5["Social Phase 5<br/>Post Likes<br/>(0009)"]
-  P6["Social Phase 6<br/>Personalized Feeds & Search"]
-  P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(0010)"]
-  P8["Social Phase 8<br/>E2E & Final Acceptance"]
+  P1["Social Phase 1 / 1.1<br/>Architecture & Revisions<br/>(Complete)"]
+  P2["Social Phase 2<br/>Profiles & Follows<br/>(Complete - 0006)"]
+  P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(Implemented - 0007)"]
+  P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Not Started - 0008)"]
+  P5["Social Phase 5<br/>Post Likes<br/>(Not Started - 0009)"]
+  P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Not Started)"]
+  P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(Not Started - 0010)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Not Started)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
@@ -20,12 +20,12 @@ flowchart LR
 ## Social Phase 0: Existing LMS Verification & Stabilization — **COMPLETE**
 - Verified PostgreSQL `0001`–`0005`, backend `18/18` suites (`96` tests), frontend `17/17` suites (`108` tests), all 3 production builds, Playwright E2E `4/4`, and `npm run dev` startup across `/`, `/student`, `/admin`.
 
-## Social Phase 1 & 1.1: Architecture, Database Design & Corrections — **CURRENT (Design Only)**
+## Social Phase 1 & 1.1: Architecture, Database Design & Corrections — **COMPLETE**
 - Delivered and aligned all 8 architecture documents under `docs/architecture/social/` (retaining subject discussion history via `ON DELETE RESTRICT` + subject archival, explicit enrollment status filtering everywhere, immutable DB-enforced moderation audit logs, standardized keyset pagination, and strict `/api/social/*` vs `/api/admin/*` separation).
 
 ---
 
-## Social Phase 2: Student Profiles & Follows
+## Social Phase 2: Student Profiles & Follows — **COMPLETE**
 - **Dependencies:** Social Phase 1.1 approval.
 - **Database Changes:** Migration `0006_social_profiles_and_follows.sql` (`users.bio`, `idx_users_active_students_search_keyset`, `student_follows` + indexes).
 - **Backend Changes:** Shared `validateUuidParam`; `identity` profile endpoints (`GET/PATCH /me`, `GET /search` with `{ sortKey, id }` cursor, `GET /:studentId` restricted to `STUDENT`); `modules/social-follows/` (`POST/DELETE /:studentId`, `GET .../followers`, `GET .../following` with `{ createdAt, id }` cursor).
@@ -36,7 +36,7 @@ flowchart LR
 
 ---
 
-## Social Phase 3: Community Posts, Course Discussions & Subject Archival
+## Social Phase 3: Community Posts, Course Discussions & Subject Archival — **IMPLEMENTED (Awaiting Review)**
 - **Dependencies:** Social Phase 2.
 - **Database Changes:** Migration `0007_social_discussion_posts.sql` (`subjects.is_archived` & `archived_at` + active catalog partial index, `discussion_scope`, `discussion_posts` with `subject_id ON DELETE RESTRICT`, partial feed indexes, `set_updated_at` trigger).
 - **Backend Changes:** `modules/social-discussions/` post slice (`POST/GET /api/social/posts`, `GET/PATCH/DELETE /api/social/posts/:postId`), unified `assertSubjectDiscussionAccess()` enforcing `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` on all post read/edit/delete operations and `409` on archived writes; `subjects` archival (`PATCH /api/admin/subjects/:id/archive`), `409` guard on `DELETE /api/subjects/:id` when discussions exist, public catalog filtering `is_archived = FALSE`, and `POST /api/enrollments` archived rejection.
@@ -47,7 +47,7 @@ flowchart LR
 
 ---
 
-## Social Phase 4: Comments & 1-Level Replies
+## Social Phase 4: Comments & 1-Level Replies — **NOT STARTED**
 - **Dependencies:** Social Phase 3.
 - **Database Changes:** Migration `0008_social_discussion_comments.sql` (`discussion_comments`, `fk_comments_parent_same_post`, `trg_comments_enforce_single_reply_depth` trigger, indexes).
 - **Backend Changes:** Comment/reply endpoints (`GET/POST /posts/:postId/comments`, `PATCH/DELETE /comments/:commentId`), 2-query batched replies, `{ createdAt, id }` ascending pagination, deleted-parent tombstone handling, enrollment & archive checks.
