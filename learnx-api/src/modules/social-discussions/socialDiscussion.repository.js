@@ -24,13 +24,23 @@ const POST_SELECT = `
   COALESCE(s.is_archived, FALSE) AS "subjectIsArchived",
   p.title,
   p.body,
+  p.moderation_status AS "moderationStatus",
   p.deleted_at AS "deletedAt",
   p.deleted_by AS "deletedBy",
   (
     SELECT COUNT(*)::int
     FROM discussion_comments dc
+    LEFT JOIN discussion_comments parent_dc ON parent_dc.id = dc.parent_comment_id
     WHERE dc.post_id = p.id
       AND dc.deleted_at IS NULL
+      AND dc.moderation_status = 'ACTIVE'::content_moderation_status
+      AND (
+        dc.parent_comment_id IS NULL
+        OR (
+          parent_dc.deleted_at IS NULL
+          AND parent_dc.moderation_status = 'ACTIVE'::content_moderation_status
+        )
+      )
   ) AS "commentsCount",
   (
     SELECT COUNT(*)::int
@@ -161,7 +171,10 @@ export async function listPostsByFeed(
   assertUuid(viewerPgId, 'viewerPgId');
   const db = resolvePgExecutor(executor);
   const params = [viewerPgId, ELIGIBLE_DISCUSSION_ENROLLMENT_STATUSES];
-  const conditions = ['p.deleted_at IS NULL'];
+  const conditions = [
+    'p.deleted_at IS NULL',
+    "p.moderation_status = 'ACTIVE'::content_moderation_status",
+  ];
 
   if (resolvedFeed === 'general') {
     conditions.push("p.scope = 'GENERAL'::discussion_scope");

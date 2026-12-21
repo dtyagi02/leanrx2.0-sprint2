@@ -18,11 +18,11 @@ export const login = asyncHandler(async (req, res) => {
   const user = await authenticateUser(req.body);
   const token = issueAuthToken(user);
   res.cookie(env.COOKIE_NAME, token, getAuthCookieOptions());
-  res.status(200).json(toAuthResponse(user));
+  res.status(200).json(toAuthResponse(user, { includeModerationCapability: true }));
 });
 
 export const me = asyncHandler(async (req, res) => {
-  res.status(200).json(toAuthResponse(req.user));
+  res.status(200).json(toAuthResponse(req.user, { includeModerationCapability: true }));
 });
 
 export const logout = asyncHandler(async (req, res) => {

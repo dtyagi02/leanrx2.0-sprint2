@@ -42,6 +42,7 @@ const PROFILE_SELECT = `
     FROM discussion_posts dp
     WHERE dp.author_id = u.id
       AND dp.deleted_at IS NULL
+      AND dp.moderation_status = 'ACTIVE'::content_moderation_status
       AND (
         dp.scope = 'GENERAL'::discussion_scope
         OR EXISTS (

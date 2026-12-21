@@ -10,6 +10,7 @@ const COMMENT_SELECT = `
   a.username AS "authorUsername",
   a.name AS "authorName",
   c.body,
+  c.moderation_status AS "moderationStatus",
   c.deleted_at AS "deletedAt",
   c.deleted_by AS "deletedBy",
   c.created_at AS "createdAt",
@@ -22,6 +23,9 @@ const COMMENT_WITH_CONTEXT_SELECT = `
   p.scope AS "postScope",
   p.subject_id AS "postSubjectId",
   p.deleted_at AS "postDeletedAt",
+  p.moderation_status AS "postModerationStatus",
+  pc.deleted_at AS "parentDeletedAt",
+  pc.moderation_status AS "parentModerationStatus",
   COALESCE(s.is_archived, FALSE) AS "subjectIsArchived"
 `;
 
@@ -53,6 +57,7 @@ export async function findCommentWithContextById(commentPgId, { executor } = {})
       FROM discussion_comments c
       LEFT JOIN users a ON a.id = c.author_id
       INNER JOIN discussion_posts p ON p.id = c.post_id
+      LEFT JOIN discussion_comments pc ON pc.id = c.parent_comment_id
       LEFT JOIN subjects s ON s.id = p.subject_id
       WHERE c.id = $1::uuid
       LIMIT 1
@@ -98,15 +103,8 @@ export async function listTopLevelCommentsByPost(
   const conditions = [
     'c.post_id = $1::uuid',
     'c.parent_comment_id IS NULL',
-    `(
-      c.deleted_at IS NULL
-      OR EXISTS (
-        SELECT 1
-        FROM discussion_comments r
-        WHERE r.parent_comment_id = c.id
-          AND r.deleted_at IS NULL
-      )
-    )`,
+    'c.deleted_at IS NULL',
+    "c.moderation_status = 'ACTIVE'::content_moderation_status",
   ];
 
   if (cursor) {
@@ -147,8 +145,12 @@ export async function listRepliesByParentIds(parentCommentPgIds = [], { executor
       SELECT ${COMMENT_SELECT}
       FROM discussion_comments c
       LEFT JOIN users a ON a.id = c.author_id
+      INNER JOIN discussion_comments pc ON pc.id = c.parent_comment_id
       WHERE c.parent_comment_id = ANY($1::uuid[])
         AND c.deleted_at IS NULL
+        AND c.moderation_status = 'ACTIVE'::content_moderation_status
+        AND pc.deleted_at IS NULL
+        AND pc.moderation_status = 'ACTIVE'::content_moderation_status
       ORDER BY c.parent_comment_id ASC, c.created_at ASC, c.id ASC
     `,
     [uniqueIds]
@@ -178,12 +180,10 @@ export async function softDeleteCommentById(commentPgId, deletedByPgId, { execut
   const db = resolvePgExecutor(executor);
   const result = await db.query(
     `
-      UPDATE discussion_comments
-      SET deleted_at = NOW(),
-          deleted_by = $2::uuid
+      SELECT id, post_id AS "postId", deleted_at AS "deletedAt"
+      FROM soft_delete_discussion_comment_thread($1::uuid, $2::uuid)
       WHERE id = $1::uuid
-        AND deleted_at IS NULL
-      RETURNING id, post_id AS "postId", deleted_at AS "deletedAt"
+      LIMIT 1
     `,
     [commentPgId, deletedByPgId]
   );

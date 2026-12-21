@@ -9,7 +9,7 @@ flowchart LR
   P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Complete - 0008)"]
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
-  P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(Phase 7.0 Design Complete - 0010 Planned)"]
+  P7["Social Phase 7<br/>Moderation<br/>(P7.1 & P7.2 Complete - P7.3 UI Pending)"]
   P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Preflight Complete - Blocked on P7)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
@@ -80,15 +80,13 @@ flowchart LR
 
 ---
 
-## Social Phase 7: Moderation, Audit Immutability, Purge & Hardening — **PHASE 7.0 DESIGN COMPLETE (IMPLEMENTATION PENDING APPROVAL)**
+## Social Phase 7: Moderation, Visibility Enforcement & UI — **PHASE 7.1 & 7.2 COMPLETE (PHASE 7.3 FRONTEND PENDING)**
 - **Dependencies:** Social Phases 3–6.
 - **Design Specifications (Phase 7.0):** [`SOCIAL_MODERATION_DESIGN.md`](./SOCIAL_MODERATION_DESIGN.md), [`SOCIAL_MODERATION_API_CONTRACTS.md`](./SOCIAL_MODERATION_API_CONTRACTS.md), [`SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md`](./SOCIAL_MODERATION_AUTHORIZATION_MATRIX.md), [`SOCIAL_MODERATION_DATABASE_DESIGN.md`](./SOCIAL_MODERATION_DATABASE_DESIGN.md), [`SOCIAL_MODERATION_TEST_STRATEGY.md`](./SOCIAL_MODERATION_TEST_STRATEGY.md).
-- **Planned Database Changes:** Migration `0010_social_content_reports_and_moderation.sql` (not yet created: `users.can_moderate_social` capability flag, moderation enums, post/comment moderation columns + DB trigger blocking reactivation from `REMOVED`, `content_reports` with partial open-report unique indexes, zero-FK `moderation_audit_logs` with full snapshots, `purge_counts` JSONB including `discussion_post_likes`, and `trg_moderation_audit_logs_immutable` trigger, plus updated partial feed indexes).
-- **Planned Backend Changes:** `modules/social-moderation/` (`POST /api/social/reports` permitted even on archived subjects, blocking self-reports with `400`; `/api/admin/moderation/*` gated by `ADMIN` + `can_moderate_social`, filtering by `status`/`targetType`/`reason`/`from`/`to`, optimistic `expectedReportStatus`/`expectedModerationStatus` concurrency checks, atomic audit logs with `{ createdAt, id }` cursors), exceptional `POST /api/admin/subjects/:subjectId/purge`.
-- **Planned Frontend Changes:** `ReportDialog.jsx`, `moderationService.js`, Admin `ModerationQueuePage.jsx` + `Moderation` nav link + audit log viewer + `SubjectsPage` purge confirmation modal.
-- **Planned Test Requirements:** `social.phase7-moderation-security.test.js` (including reporting, Admin/moderator capability guard, audit-log immutability, zero-FK survival after entity deletion, `chk_mod_audit_purge_counts` SQL tests, and `POST /api/admin/subjects/:subjectId/purge`) + RTL `ModerationQueuePage.test.jsx` + Playwright moderation E2E + LMS regression.
-- **Acceptance Criteria:** Authorized moderators moderate reported content without enrollment, `moderation_audit_logs` rejects `UPDATE`/`DELETE` at DB trigger level (`42501`), hidden/removed content is excluded from feeds/search/`postsCount`/`commentsCount`, and exceptional subject purge preserves all audit snapshots and counts cleanly.
-- **Out of Scope:** Auto-hide on student report counts, notifications/WebSockets, user-to-user blocking.
+- **Phase 7.1 Database Changes (Complete):** Migration `0010_social_content_reports_and_moderation.sql` (single-moderator `users.can_moderate_social` + `chk_users_moderator_must_be_admin` + `uq_users_single_social_moderator`, moderation enums excluding purge, `discussion_posts`/`discussion_comments` moderation columns & terminal `REMOVED` trigger, `trg_comments_cascade_parent_removal`, `soft_delete_discussion_comment_thread()`, `content_reports` with partial open-report unique indexes, zero-FK append-only `moderation_audit_logs` + immutable/no-truncate triggers + `REVOKE`, and refined `ACTIVE` feed partial indexes).
+- **Phase 7.2 Backend Changes (Complete):** `requireModerationCapability()` live auth guard, `assignSocialModerator.js` (`npm run social:assign-moderator`) controlled setup, `modules/social-moderation/` (`POST /api/social/reports`, `GET/PATCH /api/admin/moderation/reports*`, `PATCH /posts/:postId`, `PATCH /comments/:commentId`, `GET /audit-logs`), explicit-only report transitions with deterministic locks & rollback-safe atomic audit writes, SQL visibility enforcement across feeds/search/`postsCount`/`commentsCount`/likes/comments, and placeholder-free comment thread deletion/removal.
+- **Phase 7.3 Frontend Changes (Pending):** Student `ReportDialog.jsx`, Admin `ModerationQueuePage.jsx`, UI integration with `canModerateSocial`, RTL tests, and comment UI placeholder cleanup.
+- **Out of Scope:** Subject purge (`Decision E`), auto-hide on report counts, auto-resolving reports on direct content moderation (`Decision C`), notifications/WebSockets, user-to-user blocking.
 
 ---
 

@@ -16,6 +16,7 @@ export function mapUserRow(row, { includePasswordHash = false } = {}) {
     name: row.name ?? '',
     bio: row.bio ?? '',
     role: row.role,
+    canModerateSocial: Boolean(row.can_moderate_social),
     blocked: Boolean(row.blocked),
     tokenVersion: Number(row.token_version ?? 0),
     createdAt: row.created_at,
@@ -43,13 +44,17 @@ export function getExternalUserId(user) {
  * Maps a PostgreSQL identity record (or request user context) to the exact
  * public auth JSON contract expected by LearnX frontends and REST clients.
  */
-export function toAuthResponse(user) {
-  return {
+export function toAuthResponse(user, { includeModerationCapability = false } = {}) {
+  const response = {
     id: getExternalUserId(user),
     username: user.username,
     name: user.name,
     role: user.role,
   };
+  if (includeModerationCapability && user.role === 'ADMIN') {
+    response.canModerateSocial = Boolean(user.canModerateSocial);
+  }
+  return response;
 }
 
 /**
@@ -67,6 +72,7 @@ export function toAuthenticatedUser(user) {
     username: user.username,
     name: user.name,
     role: user.role,
+    canModerateSocial: Boolean(user.canModerateSocial),
     blocked: Boolean(user.blocked),
     tokenVersion: Number(user.tokenVersion ?? 0),
     createdAt: user.createdAt,

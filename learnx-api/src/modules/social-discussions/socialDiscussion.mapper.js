@@ -40,30 +40,14 @@ export function toPostResponse(row, viewerPgId = null) {
   };
 }
 
-export const DELETED_COMMENT_PLACEHOLDER = '[deleted]';
-
 /**
  * Formats a discussion_comments row into the public CommentItem contract.
- * Soft-deleted top-level parents retain active reply threads without exposing
- * deleted text or author details.
+ * Deleted, hidden, or removed comments (and their threads) are never exposed.
  */
 export function toCommentResponse(row, viewerPgId = null, replies = []) {
   if (!row) return null;
-
-  if (row.deletedAt !== null) {
-    return {
-      id: row.id,
-      postId: row.postId,
-      parentCommentId: row.parentCommentId ?? null,
-      author: null,
-      body: DELETED_COMMENT_PLACEHOLDER,
-      isDeleted: true,
-      isAuthor: false,
-      canReply: false,
-      replies,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    };
+  if (row.deletedAt !== null || (row.moderationStatus && row.moderationStatus !== 'ACTIVE')) {
+    return null;
   }
 
   const isTopLevel = row.parentCommentId === null || row.parentCommentId === undefined;
@@ -82,7 +66,7 @@ export function toCommentResponse(row, viewerPgId = null, replies = []) {
     isDeleted: false,
     isAuthor: Boolean(viewerPgId && row.authorId === viewerPgId),
     canReply: isTopLevel,
-    ...(isTopLevel ? { replies } : {}),
+    ...(isTopLevel ? { replies: replies.filter(Boolean) } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -12,6 +12,7 @@ const BASE_USER_COLUMNS = `
   name,
   bio,
   role,
+  can_moderate_social,
   blocked,
   token_version,
   created_at,
@@ -301,6 +302,37 @@ export async function setBlockedStatusByLegacyMongoId(legacyMongoId, blocked, { 
   return mapUserRow(result.rows[0]);
 }
 
+export async function findCurrentSocialModerator({ executor, forUpdate = false } = {}) {
+  const db = resolveExecutor(executor);
+  const lockSql = forUpdate ? ' FOR UPDATE' : '';
+  const result = await db.query(
+    `SELECT ${BASE_USER_COLUMNS} FROM users WHERE can_moderate_social = TRUE LIMIT 1${lockSql}`
+  );
+  return mapUserRow(result.rows[0]);
+}
+
+export async function setSocialModeratorById(id, enabled, { executor } = {}) {
+  assertUuid(id, 'userId');
+  const db = resolveExecutor(executor);
+  try {
+    const result = await db.query(
+      `
+        UPDATE users
+        SET can_moderate_social = $2
+        WHERE id = $1
+        RETURNING ${BASE_USER_COLUMNS}
+      `,
+      [id, Boolean(enabled)]
+    );
+    return mapUserRow(result.rows[0]);
+  } catch (err) {
+    if (err?.code === '23505' && String(err.constraint || '').includes('uq_users_single_social_moderator')) {
+      throw conflict('Another ADMIN already holds social moderation privileges');
+    }
+    throw translatePgWriteError(err);
+  }
+}
+
 /**
  * Idempotently inserts a backfilled MongoDB user into PostgreSQL.
  * Preserves legacy_mongo_id, password_hash, role, blocked, token_version,
@@ -385,5 +417,7 @@ export const identityRepository = {
   incrementTokenVersionByLegacyMongoId,
   setBlockedStatusById,
   setBlockedStatusByLegacyMongoId,
+  findCurrentSocialModerator,
+  setSocialModeratorById,
   insertBackfilledUser,
 };

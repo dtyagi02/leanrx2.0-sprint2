@@ -17,6 +17,10 @@ import {
   createSocialCommentRouter,
   createSocialPostRouter,
 } from './modules/social-discussions/socialDiscussion.routes.js';
+import {
+  createAdminModerationRouter,
+  createSocialReportRouter,
+} from './modules/social-moderation/socialModeration.routes.js';
 import { createSocialProfileRouter } from './modules/social-profiles/socialProfile.routes.js';
 import { progressRouter } from './modules/progress/progress.routes.js';
 import { questionRouter } from './modules/questions/question.routes.js';
@@ -78,6 +82,17 @@ export function createApp(options = {}) {
   app.use(
     '/api/social/comments',
     createSocialCommentRouter({ socialWriteRateLimitMax: options.socialWriteRateLimitMax })
+  );
+  app.use(
+    '/api/social/reports',
+    createSocialReportRouter({ socialWriteRateLimitMax: options.socialWriteRateLimitMax })
+  );
+  app.use(
+    '/api/admin/moderation',
+    createAdminModerationRouter({
+      moderationWriteRateLimitMax:
+        options.moderationWriteRateLimitMax ?? options.socialWriteRateLimitMax,
+    })
   );
   app.use('/api/admin', adminEnrollmentRouter);
   app.use('/api/admin', adminRouter);

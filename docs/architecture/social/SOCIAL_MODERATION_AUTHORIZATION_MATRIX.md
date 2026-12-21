@@ -1,22 +1,35 @@
 # LearnX Social Development — Phase 7 Moderation Authorization Matrix
 
-**Status:** Phase 7.0 Proposed Authorization & Capability Specification (Not Implemented)
+**Status:** Phase 7.2 Backend Implemented & Verified (Single Designated Social Moderator Policy)
 
 ---
 
-## 1. Moderator Privilege Separation Analysis
+## 1. Moderator Privilege Separation & Assignment Procedure
 
-### Existing Codebase Baseline (`0002`, `identity.constants.js`, `admin.routes.js`)
-- Currently `users.role` is strictly `ENUM ('STUDENT', 'ADMIN')` with no dedicated `MODERATOR` role or fine-grained admin permission column.
-- Existing LMS admin endpoints (`/api/admin/students`, `/api/admin/subjects`, `/api/admin/reports`) enforce `requireRole(ROLES.ADMIN)`.
-- Existing social endpoints (`/api/social/*`) enforce `requireRole(ROLES.STUDENT)` — `ADMIN` receives `403`.
+### Implemented Baseline (`0002`, `0010`, `authMiddleware.js`, `admin.routes.js`)
+- `users.role` is strictly `ENUM ('STUDENT', 'ADMIN')`. All accounts default to `can_moderate_social = FALSE` (`0010`), preventing arbitrary promotion of existing `ADMIN`s.
+- Database constraints (`chk_users_moderator_must_be_admin` and partial unique index `uq_users_single_social_moderator`) guarantee at most **one** non-blocked `ADMIN` holds `can_moderate_social = TRUE`, and no `STUDENT` can ever receive moderation rights.
+- Existing LMS admin endpoints (`/api/admin/students`, `/api/admin/subjects`, `/api/admin/reports`) enforce `requireAuth` + `requireRole(ROLES.ADMIN)`.
+- Existing social endpoints (`/api/social/*`) enforce `requireAuth` + `requireRole(ROLES.STUDENT)` — both plain `ADMIN` and the designated moderator receive `403`.
 
-### Proposed Phase 7 Capability Guard (`can_moderate_social`)
-Do not silently assume every `ADMIN` holds social moderation privileges:
-- Add `can_moderate_social BOOLEAN NOT NULL DEFAULT TRUE` (or `DEFAULT FALSE` with explicit grant for moderation accounts — recommended `DEFAULT FALSE` for least privilege, set `TRUE` cleanly for seeded primary admin and explicit test/production moderators via admin config or migration option, OR a dedicated capability middleware `requireModerationPermission()`).
-- Evaluated **in addition to** `requireAuth` and `requireRole(ROLES.ADMIN)` on all `/api/admin/moderation/*` and `/api/admin/subjects/:subjectId/purge` routes.
-- An `ADMIN` without `can_moderate_social = TRUE` retains curriculum/student LMS access (`/api/admin/subjects`, `/api/admin/students`, `/api/admin/reports`) and receives `403 Insufficient moderation permissions` on `/api/admin/moderation/*`.
-- Neither `ADMIN` nor moderator accounts ever receive access to student-facing `/api/social/*` endpoints (`403`).
+### Live Moderation Guard (`requireModerationCapability()`)
+- Applied on all `/api/admin/moderation/*` routes after `requireAuth`.
+- Evaluates live PostgreSQL state loaded on every request by `requireAuth`: rejects unauthenticated (`401`), blocked (`403` + cookie cleared), `STUDENT` (`403`), and any `ADMIN` with `can_moderate_social = FALSE` (`403 Insufficient moderation permissions`).
+- Permission revocations, transfers, and user blocks take effect immediately without waiting for JWT expiration.
+
+### Controlled Administrative Moderator Assignment
+Moderation privileges cannot be assigned via HTTP APIs or hardcoded usernames/UUIDs:
+```powershell
+# Assign single designated moderator (fails cleanly if target is not active ADMIN or if another moderator exists)
+npm --prefix learnx-api run social:assign-moderator -- --username <admin_username>
+
+# Explicitly transfer moderation rights to a different active ADMIN in one atomic transaction
+npm --prefix learnx-api run social:assign-moderator -- --username <new_admin_username> --transfer
+
+# Revoke moderation rights
+npm --prefix learnx-api run social:assign-moderator -- --username <admin_username> --revoke
+```
+Or via controlled SQL inside `BEGIN; ... COMMIT;` after verifying `role = 'ADMIN' AND blocked = FALSE` and clearing any prior moderator (`SET can_moderate_social = FALSE`) before enabling the designated account.
 
 ---
 
@@ -34,7 +47,6 @@ Do not silently assume every `ADMIN` holds social moderation privileges:
 | Restore hidden content (`RESTORE_CONTENT`) | `401` | `403` | `403` | `403` | `403` | `200` from `HIDDEN` (`409` if `REMOVED`) |
 | Remove content (`REMOVE_CONTENT`) | `401` | `403` | `403` | `403` | `403` | `200` (terminal state) |
 | View moderation audit history (`GET /api/admin/moderation/audit-logs`) | `401` | `403` | `403` | `403` | `403` | `200` |
-| Exceptional subject purge (`POST /api/admin/subjects/:id/purge`) | `401` | `403` | `403` | `403` | `403` | `200` (with exact subject name + reason) |
 
 ---
 
@@ -42,7 +54,7 @@ Do not silently assume every `ADMIN` holds social moderation privileges:
 
 1. **Blocked Students:** `requireAuth` rejects immediately (`403`, clears cookie); cannot submit reports, read feeds, or trigger duplicate report probes.
 2. **Deleted Users (`users` row deleted or `author_id = NULL`):** Active `GENERAL`/eligible `SUBJECT` posts remain reportable by other eligible students (`author: null`); audit logs retain `target_author_external_id` and `target_author_username_snapshot` cleanly without FKs.
-3. **Deleted Content (`deleted_at IS NOT NULL`):** Students get `404` on `/api/social/reports` (checked **after** `SUBJECT` enrollment `403` so non-enrolled users cannot enumerate whether a deleted/hidden subject post ID exists). Moderators reviewing an existing report on user-deleted content still see `[User Soft-Deleted]` metadata and can resolve/dismiss the open report (`MODERATION_AUDIT_LOGS` retains full history).
-4. **Archived Subjects (`is_archived = TRUE`):** Enrolled students keep `200` read and `201` reporting access; new posts/comments/replies/likes still fail `409`. Moderators can hide/remove/restore or review reports regardless of subject archival status.
+3. **Deleted Content (`deleted_at IS NOT NULL`) & Comment Threads:** Students receive `404` on `/api/social/reports` (checked **after** `SUBJECT` enrollment `403` so unenrolled users cannot enumerate IDs). Under Phase 7 approved policy, author soft-deletion (`soft_delete_discussion_comment_thread`) and moderator permanent removal (`trg_comments_cascade_parent_removal`) cascade through reply threads and hide entire comment threads without `[deleted]` or `[removed]` placeholders while retaining DB records for moderation audit (`GET /api/admin/moderation/reports/:reportId` and `/audit-logs`).
+4. **Archived Subjects (`is_archived = TRUE`):** Enrolled students keep `200` read and `201` reporting access; new posts/comments/replies/likes still fail `409`. Subject archival remains the sole retirement workflow (no subject purge endpoint). Moderators can hide/remove/restore or review reports regardless of subject archival status.
 5. **Unenrolled Students:** Never receive report existence, target title/body, or count discrepancies on `SUBJECT` posts (`403` before `404` on `/posts/:id`, `/comments`, `/like`, `/reports`, and SQL CTE filtering on feeds/counts).
 6. **Concurrent Moderator Actions:** Serialized via `withPgTransaction()` row locking (`FOR UPDATE` in `subjects -> posts -> comments -> reports` order) + optional `expectedReportStatus` / `expectedModerationStatus` optimistic concurrency guard (`409` on mismatch), guaranteeing Moderator A and Moderator B cannot silently overwrite each other.

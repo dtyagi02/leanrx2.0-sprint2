@@ -12,7 +12,8 @@
     "db:migrate": "node src/database/scripts/migrate.js up",
     "db:migrate:down": "node src/database/scripts/migrate.js down",
     "db:migrate:status": "node src/database/scripts/migrate.js status",
-    "db:migrate:create": "node-pg-migrate create --migrations-dir src/database/migrations --migration-file-language sql --migration-filename-format index"
+    "db:migrate:create": "node-pg-migrate create --migrations-dir src/database/migrations --migration-file-language sql --migration-filename-format index",
+    "social:assign-moderator": "node src/database/scripts/assignSocialModerator.js"
   },
   "dependencies": {
     "@apollo/server": "^5.5.4",

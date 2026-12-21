@@ -36,7 +36,7 @@ export async function listPostComments({ postId, viewerPgId, limit = 20, cursor 
     });
   }
 
-  if (post.deletedAt !== null) {
+  if (post.deletedAt !== null || (post.moderationStatus && post.moderationStatus !== 'ACTIVE')) {
     throw notFound('Post not found');
   }
 
@@ -61,9 +61,9 @@ export async function listPostComments({ postId, viewerPgId, limit = 20, cursor 
   }
 
   return {
-    items: pageRows.map((row) =>
-      toCommentResponse(row, viewerPgId, repliesByParentId.get(row.id) || [])
-    ),
+    items: pageRows
+      .map((row) => toCommentResponse(row, viewerPgId, repliesByParentId.get(row.id) || []))
+      .filter(Boolean),
     nextCursor:
       hasNextPage && last
         ? encodeChronologicalCursor({
@@ -123,7 +123,7 @@ export async function createPostComment({
       });
     }
 
-    if (post.deletedAt !== null) {
+    if (post.deletedAt !== null || (post.moderationStatus && post.moderationStatus !== 'ACTIVE')) {
       throw notFound('Post not found');
     }
 
@@ -140,6 +140,9 @@ export async function createPostComment({
       }
       if (parent.parentCommentId !== null) {
         throw badRequest('Nested replies deeper than one level are not permitted');
+      }
+      if (parent.moderationStatus && parent.moderationStatus !== 'ACTIVE') {
+        throw notFound('Comment not found');
       }
       if (parent.deletedAt !== null) {
         throw badRequest('Cannot reply to a deleted comment');
@@ -204,7 +207,10 @@ export async function createCommentReply({ commentId, viewerPgId, body }) {
       });
     }
 
-    if (parent.postDeletedAt !== null) {
+    if (
+      parent.postDeletedAt !== null ||
+      (parent.postModerationStatus && parent.postModerationStatus !== 'ACTIVE')
+    ) {
       throw notFound('Post not found');
     }
 
@@ -213,6 +219,10 @@ export async function createCommentReply({ commentId, viewerPgId, body }) {
 
     if (parent.parentCommentId !== null) {
       throw badRequest('Nested replies deeper than one level are not permitted');
+    }
+
+    if (parent.moderationStatus && parent.moderationStatus !== 'ACTIVE') {
+      throw notFound('Comment not found');
     }
 
     if (parent.deletedAt !== null) {
@@ -279,11 +289,19 @@ async function resolveAuthorizedMutableComment({ commentId, viewerPgId, executor
     });
   }
 
-  if (comment.postDeletedAt !== null) {
+  if (
+    comment.postDeletedAt !== null ||
+    (comment.postModerationStatus && comment.postModerationStatus !== 'ACTIVE')
+  ) {
     throw notFound('Post not found');
   }
 
-  if (comment.deletedAt !== null) {
+  if (
+    comment.deletedAt !== null ||
+    (comment.moderationStatus && comment.moderationStatus !== 'ACTIVE') ||
+    comment.parentDeletedAt !== null ||
+    (comment.parentModerationStatus && comment.parentModerationStatus !== 'ACTIVE')
+  ) {
     throw notFound('Comment not found');
   }
 

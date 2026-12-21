@@ -133,54 +133,54 @@ describe('Social Phase 4: Comments & One-Level Replies Integration', () => {
         (await aliceAgent.patch(`/api/social/comments/${r1.body.id}`).send({ body: 'Hijack reply' })).status
       ).toBe(403);
 
+      // Edit Comment 1 then delete Reply 1.1 while parent stays active
       const editedReply = await bobAgent
         .patch(`/api/social/comments/${r1.body.id}`)
         .send({ body: 'Updated Reply 1.1' });
       expect(editedReply.status).toBe(200);
       expect(editedReply.body.body).toBe('Updated Reply 1.1');
 
-      // Delete Comment 2 (no replies -> omitted) and Delete Comment 1 (has active replies -> [deleted] placeholder)
       expect((await bobAgent.delete(`/api/social/comments/${c1.body.id}`)).status).toBe(403);
       expect((await aliceAgent.delete(`/api/social/comments/${c2.body.id}`)).status).toBe(200);
+      expect((await bobAgent.delete(`/api/social/comments/${r1.body.id}`)).status).toBe(200);
+
+      const listBeforeParentDelete = await aliceAgent.get(`/api/social/posts/${post.id}/comments`);
+      expect(listBeforeParentDelete.status).toBe(200);
+      expect(listBeforeParentDelete.body.items).toHaveLength(1);
+      expect(listBeforeParentDelete.body.items[0].replies.map((r) => r.body)).toEqual([
+        'Reply 1.2 from Alice',
+      ]);
+
+      // Delete Comment 1 -> entire reply thread is soft-deleted and hidden without [deleted] placeholder
       expect((await aliceAgent.delete(`/api/social/comments/${c1.body.id}`)).status).toBe(200);
 
-      // Deleted parent rejects edits, deletes, and new replies
+      // Deleted parent rejects edits, deletes, and new replies; remaining reply also hidden
       expect((await aliceAgent.patch(`/api/social/comments/${c1.body.id}`).send({ body: 'Nope' })).status).toBe(404);
       expect((await aliceAgent.delete(`/api/social/comments/${c1.body.id}`)).status).toBe(404);
+      expect(
+        (await aliceAgent.patch(`/api/social/comments/${r2.body.id}`).send({ body: 'Nope reply' })).status
+      ).toBe(404);
       expect(
         (await bobAgent.post(`/api/social/comments/${c1.body.id}/replies`).send({ body: 'Reply after delete' })).status
       ).toBe(400);
 
-      // Fetch comments: c1 returns as [deleted] placeholder preserving active replies; c2 omitted
       const listRes = await bobAgent.get(`/api/social/posts/${post.id}/comments`);
       expect(listRes.status).toBe(200);
-      expect(listRes.body.items).toHaveLength(1);
-      expect(listRes.body.items[0]).toMatchObject({
-        id: c1.body.id,
-        body: '[deleted]',
-        isDeleted: true,
-        author: null,
-        canReply: false,
-      });
-      expect(listRes.body.items[0].replies.map((r) => r.body)).toEqual([
-        'Updated Reply 1.1',
-        'Reply 1.2 from Alice',
-      ]);
+      expect(listRes.body.items).toEqual([]);
 
-      // Delete Bob's reply -> omitted cleanly
-      expect((await bobAgent.delete(`/api/social/comments/${r1.body.id}`)).status).toBe(200);
-      const listAfterReplyDel = await aliceAgent.get(`/api/social/posts/${post.id}/comments`);
-      expect(listAfterReplyDel.body.items[0].replies.map((r) => r.body)).toEqual([
-        'Reply 1.2 from Alice',
-      ]);
+      const postAfterThreadDelete = await aliceAgent.get(`/api/social/posts/${post.id}`);
+      expect(postAfterThreadDelete.body.commentsCount).toBe(0);
 
-      // DB row still exists with soft-delete metadata preserved
-      const dbRow = await getPgPool().query(
-        'SELECT deleted_at, deleted_by FROM discussion_comments WHERE id = $1::uuid',
-        [c1.body.id]
+      // DB rows retain soft-delete metadata and original bodies without placeholders for audit/investigation
+      const dbRows = await getPgPool().query(
+        'SELECT id, body, deleted_at, deleted_by FROM discussion_comments WHERE id = ANY($1::uuid[])',
+        [[c1.body.id, r2.body.id]]
       );
-      expect(dbRow.rows[0].deleted_at).not.toBeNull();
-      expect(dbRow.rows[0].deleted_by).toBe(alice.pgId);
+      for (const row of dbRows.rows) {
+        expect(row.deleted_at).not.toBeNull();
+        expect(row.deleted_by).toBe(alice.pgId);
+        expect(row.body).not.toBe('[deleted]');
+      }
     });
 
     it('rejects new comments and replies on soft-deleted posts and cross-post parent comments', async () => {
@@ -360,7 +360,7 @@ describe('Social Phase 4: Comments & One-Level Replies Integration', () => {
           .send({ body: `Reply for #${i}` });
       }
 
-      // Soft-delete Comment #2 -> remains as [deleted] placeholder preserving Reply for #2 cleanly
+      // Soft-delete Comment #2 -> hides Comment #2 and its reply thread completely without placeholders
       await aliceAgent.delete(`/api/social/comments/${createdComments[1].id}`);
 
       const pool = getPgPool();
@@ -370,9 +370,8 @@ describe('Social Phase 4: Comments & One-Level Replies Integration', () => {
       expect(page1.status).toBe(200);
       expect(page1.body.items).toHaveLength(2);
       expect(page1.body.hasNextPage).toBe(true);
-      expect(page1.body.items[0].body).toBe('Comment #1');
-      expect(page1.body.items[1].body).toBe('[deleted]');
-      expect(page1.body.items[1].replies).toHaveLength(1);
+      expect(page1.body.items.map((c) => c.body)).toEqual(['Comment #1', 'Comment #3']);
+      expect(page1.body.items[0].replies).toHaveLength(1);
 
       // Verify batched loading (1 top-level query + 1 batched replies query on discussion_comments c, regardless of N)
       const commentTableQueries = querySpy.mock.calls.filter(([sql]) =>
@@ -384,7 +383,7 @@ describe('Social Phase 4: Comments & One-Level Replies Integration', () => {
         `/api/social/posts/${post.id}/comments?limit=2&cursor=${encodeURIComponent(page1.body.nextCursor)}`
       );
       expect(page2.status).toBe(200);
-      expect(page2.body.items.map((c) => c.body)).toEqual(['Comment #3', 'Comment #4']);
+      expect(page2.body.items.map((c) => c.body)).toEqual(['Comment #4']);
       expect(page2.body.hasNextPage).toBe(false);
       expect(page2.body.nextCursor).toBeNull();
 

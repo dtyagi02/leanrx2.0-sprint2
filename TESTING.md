@@ -14,7 +14,7 @@
 
 - **Unit/Integration (`learnx-api/tests/`)**:
   - Automatically targets `PG_TEST_DATABASE` (`learnx_test` by default when `NODE_ENV=test`) via `buildTestPostgresPoolConfig()` and `assertTestDatabaseName()` safeguards so tests never touch the development database (`learnx`).
-  - Uses `node-pg-migrate` migrations `0001`–`0009` on `learnx_test` and runs tests sequentially (`fileParallelism: false`) cleanly on PostgreSQL without any MongoDB server or driver.
+  - Uses `node-pg-migrate` migrations `0001`–`0010` on `learnx_test` and runs tests sequentially (`fileParallelism: false`) cleanly on PostgreSQL without any MongoDB server or driver.
 - **Playwright E2E (`learnx-mfe/e2e/global-setup.mjs`)**:
   - Applies pending PostgreSQL migrations to `learnx_test`, resets test tables cleanly, seeds demo accounts (`SEED_DEMO_ACCOUNTS=true`) and curriculum, and starts `learnx-api` on `http://localhost:8080`.
   - Starts Vite preview servers for `admin` (`5001`), `student` (`5002`), and `host` (`5000`) serving production Module Federation builds from `dist/`.
@@ -35,7 +35,7 @@ Playwright E2E tests register unique timestamped student accounts (`e2e_alice_<t
 ## 4. Executing Tests
 
 ```powershell
-# 1. Backend tests (23 files, 129 tests — PostgreSQL integration, security, GraphQL workspace & Social Phase 2–6)
+# 1. Backend tests (25 files, 141 tests — PostgreSQL integration, security, GraphQL workspace & Social Phase 2–7.2)
 cd learnx-api
 npm test
 

@@ -1,7 +1,7 @@
 # LearnX Social Development — Phase 7 Moderation & Content Governance Architecture
 
-**Status:** Phase 7.0 Design & Audit Only (Not Implemented)  
-**Prerequisite Baseline:** Commit `6a296f6` on `main` (Social Phases 0–6 complete; PostgreSQL migrations `0001`–`0009`)
+**Status:** Phase 7.1 & 7.2 Backend Implemented & Verified (Frontend UI Pending Phase 7.3)  
+**Verified Baseline:** Migration `0010_social_content_reports_and_moderation.sql`, `social-moderation` backend module, and visibility enforcement across Phase 2–6 APIs + GraphQL.
 
 Every section clearly distinguishes **Existing Implemented Behavior**, **Proposed Phase 7 Behavior**, and **Deferred Future Functionality**.
 
@@ -97,7 +97,11 @@ When `moderation_status IN ('HIDDEN', 'REMOVED')`:
   - **`SubjectsPage.jsx`:** Optional restricted `Purge Subject` compliance modal (requiring exact subject name confirmation + reason) after archival.
 - **Student MFE (`apps/student`):**
   - **`ReportDialog.jsx`:** Accessible `Modal.jsx` triggered from `PostCard.jsx` and `CommentItem.jsx` (disabled on own content; remains enabled on archived subject content), submitting `POST /api/social/reports`.
-  - **Hidden/Removed Post Detail Behavior:** When a student opens a direct `/student/posts/:postId` URL for a hidden or removed post, the backend returns `404` (after `403` enrollment gate on subject posts), rendering the existing `"Post not found"` empty state cleanly without revealing moderation state or creating notifications.
+  - **Moderator Hide (`HIDDEN`) / Remove (`REMOVED`):** Posts and comments with `moderation_status <> 'ACTIVE'` return `404` on direct endpoints (after `SUBJECT` enrollment `403` checks) and are excluded in SQL (`BEFORE ORDER BY ... LIMIT + 1`) from `general`, `following`, `subject`, `author`, `?q=`, `postsCount`, `commentsCount`, comments, and replies.
+- **Comment Threads Without Placeholders (Decision D):** User soft-deletion (`soft_delete_discussion_comment_thread`) and moderator `REMOVED` (`trg_comments_cascade_parent_removal`) cascade to child replies atomically. Hiding or removing or deleting any parent comment makes its entire reply thread invisible without emitting `[deleted]` or `[removed]` placeholders while keeping full original records intact in PostgreSQL for audit & investigation.
+- **Explicit Report Resolution Only (Decision C):** Direct `PATCH /api/admin/moderation/posts/:postId` or `/comments/:commentId` actions never automatically modify `content_reports.status`; open reports stay open until explicitly updated through `PATCH /api/admin/moderation/reports/:reportId`.
+- **Single Moderator & No Subject Purge (Decisions A & E):** Controlled `social:assign-moderator` CLI manages the single `ADMIN` with `can_moderate_social = TRUE`, and subject archival (`PATCH /api/admin/subjects/:subjectId/archive`) remains the sole supported subject retirement workflow.
+- **Production Deployment Privilege Requirement:** Because local development/test runs use the `postgres` role (`rolsuper = true`), production deployments must configure a dedicated non-superuser PostgreSQL application role granted strictly `SELECT, INSERT` on `moderation_audit_logs` (no `UPDATE`, `DELETE`, `TRUNCATE`, or trigger DDL ownership).
 
 ---
 

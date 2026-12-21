@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { ROLES } from '../modules/identity/identity.constants.js';
 import {
   resolveUserFromJwtPayload,
   toAuthenticatedUser,
@@ -62,6 +63,27 @@ export function requireRole(...roles) {
     }
     if (!allowed.has(req.user.role)) {
       return next(forbidden('Insufficient permissions'));
+    }
+    return next();
+  };
+}
+
+/**
+ * Restricts route access to the single designated social moderator
+ * (`ADMIN` role + live `can_moderate_social = TRUE` loaded from PostgreSQL
+ * by `requireAuth`, plus non-blocked status). Never trusts client input or JWT
+ * capability claims alone.
+ */
+export function requireModerationCapability() {
+  return (req, _res, next) => {
+    if (!req.user) {
+      return next(unauthorized('Authentication required'));
+    }
+    if (req.user.blocked) {
+      return next(forbidden('access denied from the admin'));
+    }
+    if (req.user.role !== ROLES.ADMIN || !req.user.canModerateSocial) {
+      return next(forbidden('Insufficient moderation permissions'));
     }
     return next();
   };

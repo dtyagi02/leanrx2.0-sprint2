@@ -174,7 +174,7 @@ async function resolveAuthorizedPost({ postId, viewerPgId, mutating = false, exe
     });
   }
 
-  if (post.deletedAt !== null) {
+  if (post.deletedAt !== null || (post.moderationStatus && post.moderationStatus !== 'ACTIVE')) {
     throw notFound('Post not found');
   }
 
@@ -269,7 +269,7 @@ async function togglePostLike({ postId, viewerPgId, shouldLike }) {
       });
     }
 
-    if (post.deletedAt !== null) {
+    if (post.deletedAt !== null || (post.moderationStatus && post.moderationStatus !== 'ACTIVE')) {
       throw notFound('Post not found');
     }
 
