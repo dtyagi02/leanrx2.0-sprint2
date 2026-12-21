@@ -7,7 +7,7 @@ flowchart LR
   P2["Social Phase 2<br/>Profiles & Follows<br/>(Complete - 0006)"]
   P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(Complete - 0007)"]
   P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Complete - 0008)"]
-  P5["Social Phase 5<br/>Post Likes<br/>(Not Started - 0009)"]
+  P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Not Started)"]
   P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(Not Started - 0010)"]
   P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Not Started)"]
@@ -58,12 +58,12 @@ flowchart LR
 
 ---
 
-## Social Phase 5: Post Likes
+## Social Phase 5: Post Likes — **COMPLETE**
 - **Dependencies:** Social Phase 4.
-- **Database Changes:** Migration `0009_social_post_likes.sql` (`post_likes` composite PK + index).
-- **Backend Changes:** `POST/DELETE /api/social/posts/:postId/likes`, single-query feed hydration (`likesCount`, `likedByMe`), enrollment & archive checks (`403`/`404`/`409`).
-- **Frontend Changes:** `LikeButton.jsx`, optimistic `togglePostLikeThunk` + rollback in `socialSlice.js`.
-- **Test Requirements:** `social.phase5-likes.test.js` + `socialSlice.test.js` + LMS regression.
+- **Database Changes:** Migration `0009_social_post_likes.sql` (`discussion_post_likes` composite PK `pk_discussion_post_likes` + `idx_discussion_post_likes_user_post`).
+- **Backend Changes:** `PUT/DELETE /api/social/posts/:postId/like`, correlated single-query feed & detail hydration (`likesCount`, `likedByMe`), enrollment & archive checks inside `withPgTransaction()` (`403`/`404`/`409`), idempotent duplicate click handling.
+- **Frontend Changes:** `LikeButton.jsx`, `socialService.likePost`/`unlikePost`, optimistic `togglePostLikeThunk` + double-click `condition` guard + rollback & cross-view sync in `socialSlice.js`.
+- **Test Requirements:** `social.phase5-post-likes.test.js` + `PostLikes.test.jsx` + `socialService.test.js` + Playwright Phase 5 E2E + LMS regression.
 - **Acceptance Criteria:** Idempotent, race-safe likes with zero metadata leakage to unenrolled callers.
 - **Out of Scope:** Comment likes, following feed, moderation.
 

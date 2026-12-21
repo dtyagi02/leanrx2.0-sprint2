@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '@shared/components/Badge.jsx';
 import { Card } from '@shared/components/Card.jsx';
+import { LikeButton } from './LikeButton.jsx';
 
 function formatTimestamp(value) {
   if (!value) return '';
@@ -9,7 +10,14 @@ function formatTimestamp(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
-export function PostCard({ post, onEdit, onDelete, linkToPost = true }) {
+export function PostCard({
+  post,
+  onEdit,
+  onDelete,
+  onToggleLike,
+  likePending = false,
+  linkToPost = true,
+}) {
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [titleDraft, setTitleDraft] = useState(post.title);
@@ -182,7 +190,22 @@ export function PostCard({ post, onEdit, onDelete, linkToPost = true }) {
           <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {post.body}
           </p>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <LikeButton
+              liked={Boolean(post.likedByMe)}
+              count={post.likesCount ?? 0}
+              pending={likePending}
+              disabled={isSubjectArchived}
+              onToggle={async () => {
+                if (!onToggleLike) return;
+                setActionError('');
+                try {
+                  await onToggleLike(post);
+                } catch (err) {
+                  setActionError(err?.message || 'Unable to update like');
+                }
+              }}
+            />
             {linkToPost ? (
               <Link
                 to={`/student/posts/${post.id}`}

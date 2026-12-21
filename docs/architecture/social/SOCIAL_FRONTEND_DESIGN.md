@@ -47,7 +47,7 @@ All social UI integrates cleanly into `learnx-mfe/` (`host`, `student`, `admin`,
 | Data / Concern | Owner | Rationale |
 |---|---|---|
 | Existing LMS data (`subjects`, `enrollments`, `topics`, `questions`, `resources`, `progress`, `attempts`, `analytics`) | `studentDataSlice.js` | Untouched; keeps LMS GraphQL workspace fast and isolated. |
-| Social Feeds (`feedsByKey`), Active Post & Comments (`commentsByPostId`), Optimistic Comment Edits/Deletes & (Phase 5+) Likes | `socialSlice.js` | Shares post, comment count, and optimistic comment edit/delete rollback state cleanly across feeds and `PostDetailPage.jsx`. |
+| Social Feeds (`feedsByKey`), Active Post & Comments (`commentsByPostId`), Optimistic Comment Edits/Deletes & Post Likes | `socialSlice.js` | Shares post, comment count, optimistic comment edit/delete, and post like/unlike rollback state cleanly across feeds and `PostDetailPage.jsx`. |
 | Draft inputs, reply/edit boxes, search input, report dialog, Admin moderation queue & audit logs | Local `useState` | Ephemeral UI and Admin workflows stay isolated from Student Redux state. |
 | HTTP transport & session revocation | `socialService.js` & `moderationService.js` | Built atop `apiClient.request()` (`credentials: 'include'`, `learnx:unauthorized` on `401` / blocked `403`, `ApiError` error extraction). |
 

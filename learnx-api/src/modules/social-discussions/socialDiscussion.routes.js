@@ -16,8 +16,10 @@ import {
   getPostById,
   getPostComments,
   getPosts,
+  likePost,
   patchComment,
   patchPost,
+  unlikePost,
 } from './socialDiscussion.controller.js';
 import {
   createCommentSchema,
@@ -59,6 +61,8 @@ export function createSocialPostRouter({ socialWriteRateLimitMax } = {}) {
     validateBody(createCommentSchema),
     createComment
   );
+  router.put('/:postId/like', socialWriteLimiter, validateUuidParam('postId'), likePost);
+  router.delete('/:postId/like', socialWriteLimiter, validateUuidParam('postId'), unlikePost);
 
   return router;
 }

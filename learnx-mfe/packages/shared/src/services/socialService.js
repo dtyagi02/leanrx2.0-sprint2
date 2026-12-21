@@ -152,4 +152,16 @@ export const socialService = {
       method: 'DELETE',
     });
   },
+
+  async likePost(postId) {
+    return apiClient.request(`/social/posts/${encodeURIComponent(postId)}/like`, {
+      method: 'PUT',
+    });
+  },
+
+  async unlikePost(postId) {
+    return apiClient.request(`/social/posts/${encodeURIComponent(postId)}/like`, {
+      method: 'DELETE',
+    });
+  },
 };

@@ -146,10 +146,28 @@ export const deleteCommentThunk = createAsyncThunk(
   }
 );
 
+export const togglePostLikeThunk = createAsyncThunk(
+  'social/togglePostLike',
+  async ({ postId, nextLiked }, { rejectWithValue }) => {
+    try {
+      return nextLiked
+        ? await socialService.likePost(postId)
+        : await socialService.unlikePost(postId);
+    } catch (err) {
+      return rejectWithValue(serializeError(err, 'Unable to update like'));
+    }
+  },
+  {
+    condition: ({ postId }, { getState }) => !getState().social?.likePendingByPostId?.[postId],
+  }
+);
+
 const initialState = {
   feedsByKey: {},
   commentsByPostId: {},
   commentSnapshots: {},
+  likePendingByPostId: {},
+  likeSnapshots: {},
   activePost: null,
   activePostLoading: false,
   activePostError: null,
@@ -180,6 +198,38 @@ function adjustPostCommentsCount(state, postId, delta) {
       item.id === postId
         ? { ...item, commentsCount: Math.max(0, Number(item.commentsCount ?? 0) + delta) }
         : item
+    );
+  });
+}
+
+function findPostLikeState(state, postId) {
+  if (state.activePost?.id === postId) {
+    return {
+      likedByMe: Boolean(state.activePost.likedByMe),
+      likesCount: Math.max(0, Number(state.activePost.likesCount ?? 0)),
+    };
+  }
+  for (const entry of Object.values(state.feedsByKey)) {
+    const match = entry?.items?.find((item) => item.id === postId);
+    if (match) {
+      return {
+        likedByMe: Boolean(match.likedByMe),
+        likesCount: Math.max(0, Number(match.likesCount ?? 0)),
+      };
+    }
+  }
+  return null;
+}
+
+function applyPostLikeState(state, postId, { likedByMe, likesCount }) {
+  if (state.activePost?.id === postId) {
+    state.activePost.likedByMe = likedByMe;
+    state.activePost.likesCount = likesCount;
+  }
+  Object.values(state.feedsByKey).forEach((entry) => {
+    if (!entry?.items) return;
+    entry.items = entry.items.map((item) =>
+      item.id === postId ? { ...item, likedByMe, likesCount } : item
     );
   });
 }
@@ -476,6 +526,37 @@ const socialSlice = createSlice({
             adjustPostCommentsCount(state, snapshot.postId, delta);
           }
           delete state.commentSnapshots[action.meta.requestId];
+        }
+      })
+      .addCase(togglePostLikeThunk.pending, (state, action) => {
+        const { postId, nextLiked } = action.meta.arg;
+        state.likePendingByPostId[postId] = true;
+        const current = findPostLikeState(state, postId);
+        if (current) {
+          state.likeSnapshots[postId] = current;
+          const delta = nextLiked ? (current.likedByMe ? 0 : 1) : current.likedByMe ? -1 : 0;
+          applyPostLikeState(state, postId, {
+            likedByMe: Boolean(nextLiked),
+            likesCount: Math.max(0, current.likesCount + delta),
+          });
+        }
+      })
+      .addCase(togglePostLikeThunk.fulfilled, (state, action) => {
+        const { postId, liked, likesCount } = action.payload;
+        delete state.likePendingByPostId[postId];
+        delete state.likeSnapshots[postId];
+        applyPostLikeState(state, postId, {
+          likedByMe: Boolean(liked),
+          likesCount: Math.max(0, Number(likesCount ?? 0)),
+        });
+      })
+      .addCase(togglePostLikeThunk.rejected, (state, action) => {
+        const { postId } = action.meta.arg;
+        delete state.likePendingByPostId[postId];
+        const snapshot = state.likeSnapshots[postId];
+        if (snapshot) {
+          applyPostLikeState(state, postId, snapshot);
+          delete state.likeSnapshots[postId];
         }
       });
   },

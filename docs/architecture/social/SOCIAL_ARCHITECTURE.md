@@ -56,7 +56,7 @@ flowchart LR
     EnrollGuard["Shared Subject Eligibility Gate<br/>enrollments(student_id, subject_id)<br/>status IN ('ENROLLED','IN_PROGRESS','COMPLETED')<br/>+ subjects.is_archived check on writes"]
     Services["Domain Services<br/>profile / follow / post / comment / like / feed / moderation"]
     Repos["PG Repositories<br/>Parameterized SQL + withPgTransaction"]
-    PG[("PostgreSQL<br/>users, subjects (is_archived), enrollments<br/>+ student_follows, discussion_posts (ON DELETE RESTRICT),<br/>discussion_comments, post_likes,<br/>content_reports, moderation_audit_logs (immutable)")]
+    PG[("PostgreSQL<br/>users, subjects (is_archived), enrollments<br/>+ student_follows, discussion_posts (ON DELETE RESTRICT),<br/>discussion_comments, discussion_post_likes,<br/>content_reports, moderation_audit_logs (immutable)")]
 
     Shared -->|"REST JSON + learnx_token cookie"| MW
     MW --> RoleGuard --> EnrollGuard --> Services --> Repos --> PG

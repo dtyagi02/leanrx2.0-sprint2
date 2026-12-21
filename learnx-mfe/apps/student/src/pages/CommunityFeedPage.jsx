@@ -11,6 +11,7 @@ import {
   deletePostThunk,
   feedKeyFor,
   fetchPostsFeedThunk,
+  togglePostLikeThunk,
   updatePostThunk,
 } from '../store/socialSlice.js';
 
@@ -18,6 +19,7 @@ export function CommunityFeedPage() {
   const dispatch = useDispatch();
   const key = feedKeyFor({ feed: 'general' });
   const feedState = useSelector((state) => state.social?.feedsByKey?.[key]);
+  const likePendingByPostId = useSelector((state) => state.social?.likePendingByPostId || {});
 
   const items = feedState?.items || [];
   const loading = feedState ? feedState.loading : true;
@@ -53,6 +55,12 @@ export function CommunityFeedPage() {
     await dispatch(deletePostThunk(postId)).unwrap();
   }
 
+  async function handleToggleLike(post) {
+    await dispatch(
+      togglePostLikeThunk({ postId: post.id, nextLiked: !post.likedByMe })
+    ).unwrap();
+  }
+
   return (
     <PageSection eyebrow="Student community" title="Community">
       <div className="stack">
@@ -78,6 +86,8 @@ export function CommunityFeedPage() {
                 post={post}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
+                onToggleLike={handleToggleLike}
+                likePending={Boolean(likePendingByPostId[post.id])}
               />
             ))}
 

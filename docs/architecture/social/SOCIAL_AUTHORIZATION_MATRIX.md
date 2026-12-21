@@ -28,14 +28,14 @@ All authorization rules below are enforced **on the backend (`learnx-api`)** bef
 
 ## 2. Deterministic Evaluation Order on Single-Resource Endpoints
 
-All student-facing single-post / comment / like / report endpoints (`GET/PATCH/DELETE /api/social/posts/:postId`, `GET/POST /api/social/posts/:postId/comments`, `POST /api/social/comments/:commentId/replies`, `PATCH/DELETE /api/social/comments/:commentId`, `POST/DELETE /api/social/posts/:postId/likes`, `POST /api/social/reports`) execute checks in this exact sequence so non-enrolled users can never probe hidden, deleted, or moderated subject content:
+All student-facing single-post / comment / like / report endpoints (`GET/PATCH/DELETE /api/social/posts/:postId`, `GET/POST /api/social/posts/:postId/comments`, `POST /api/social/comments/:commentId/replies`, `PATCH/DELETE /api/social/comments/:commentId`, `PUT/DELETE /api/social/posts/:postId/like`, `POST /api/social/reports`) execute checks in this exact sequence so non-enrolled users can never probe hidden, deleted, or moderated subject content:
 
 1. **Auth & Role (`requireAuth` + `requireRole('STUDENT')`):** `401` if unauthenticated, `403` if blocked or `ADMIN`.
 2. **Path/Body Validation (`assertUuid` / Zod):** `400` if malformed.
 3. **Target Record Lookup (with parent post + subject archival flag):** `404` if nonexistent.
 4. **Enrollment Check (when parent post `scope === 'SUBJECT'`):** Query `enrollments` for `(req.user.pgId, post.subject_id)` with `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')`. If missing → **`403 Active enrollment in this subject is required`** *(evaluated BEFORE soft-delete/moderation visibility checks)*.
 5. **Active Visibility Check:** If `deleted_at IS NOT NULL` or `moderation_status IN ('HIDDEN', 'REMOVED')` → **`404 Post not found` / `404 Comment not found`**.
-6. **Subject Archive Check (Mutations Except Reporting):** For `POST /posts`, `PATCH/DELETE /posts/:postId`, `POST .../comments`, `PATCH/DELETE /comments/:commentId`, and `POST/DELETE .../likes`, if `post.scope === 'SUBJECT'` and `subject.is_archived === TRUE` → **`409 This subject is archived and discussions are read-only`**. *(Submitting a report via `POST /api/social/reports` against an active post/comment in an archived subject remains permitted (`201`).)*
+6. **Subject Archive Check (Mutations Except Reporting):** For `POST /posts`, `PATCH/DELETE /posts/:postId`, `POST .../comments`, `PATCH/DELETE /comments/:commentId`, and `PUT/DELETE .../like`, if `post.scope === 'SUBJECT'` and `subject.is_archived === TRUE` → **`409 This subject is archived and discussions are read-only`**. *(Submitting a report via `POST /api/social/reports` against an active post/comment in an archived subject remains permitted (`201`).)*
 7. **Ownership Check (`PATCH`/`DELETE` on posts/comments):** If `target.author_id !== req.user.pgId` → **`403 You can only modify your own content`**.
 
 ---

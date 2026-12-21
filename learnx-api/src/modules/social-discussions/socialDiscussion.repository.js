@@ -27,6 +27,20 @@ const POST_SELECT = `
     WHERE dc.post_id = p.id
       AND dc.deleted_at IS NULL
   ) AS "commentsCount",
+  (
+    SELECT COUNT(*)::int
+    FROM discussion_post_likes dpl
+    WHERE dpl.post_id = p.id
+  ) AS "likesCount",
+  CASE
+    WHEN $1::uuid IS NULL THEN FALSE
+    ELSE EXISTS (
+      SELECT 1
+      FROM discussion_post_likes dpl_me
+      WHERE dpl_me.post_id = p.id
+        AND dpl_me.user_id = $1::uuid
+    )
+  END AS "likedByMe",
   p.created_at AS "createdAt",
   to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt",
   p.updated_at AS "updatedAt"
@@ -74,7 +88,10 @@ export async function createPost(
       `,
       [authorPgId, scope, subjectPgId ?? null, String(title).trim(), String(body).trim()]
     );
-    return findPostWithSubjectById(inserted.rows[0].id, { executor: db });
+    return findPostWithSubjectById(inserted.rows[0].id, {
+      executor: db,
+      viewerPgId: authorPgId,
+    });
   } catch (err) {
     throw translatePgConstraintError(err);
   }
@@ -100,31 +117,40 @@ export async function lockPostByIdForShare(postPgId, { executor } = {}) {
   return result.rows[0]?.id ?? null;
 }
 
-export async function findPostWithSubjectById(postPgId, { executor } = {}) {
+export async function findPostWithSubjectById(
+  postPgId,
+  { executor, viewerPgId = null } = {}
+) {
   assertUuid(postPgId, 'postId');
+  if (viewerPgId !== null && viewerPgId !== undefined) {
+    assertUuid(viewerPgId, 'viewerPgId');
+  }
   const db = resolvePgExecutor(executor);
   const result = await db.query(
     `
       SELECT ${POST_SELECT}
       ${POST_FROM}
-      WHERE p.id = $1::uuid
+      WHERE p.id = $2::uuid
       LIMIT 1
     `,
-    [postPgId]
+    [viewerPgId ?? null, postPgId]
   );
   return result.rows[0] ?? null;
 }
 
 export async function listPostsByFeed(
-  { scope, subjectPgId = null, limit = 20, cursor = null },
+  { scope, subjectPgId = null, viewerPgId = null, limit = 20, cursor = null },
   { executor } = {}
 ) {
   if (scope === DISCUSSION_SCOPES.SUBJECT) {
     assertUuid(subjectPgId, 'subjectPgId');
   }
+  if (viewerPgId !== null && viewerPgId !== undefined) {
+    assertUuid(viewerPgId, 'viewerPgId');
+  }
   const db = resolvePgExecutor(executor);
-  const params = [scope];
-  const conditions = ['p.scope = $1::discussion_scope', 'p.deleted_at IS NULL'];
+  const params = [viewerPgId ?? null, scope];
+  const conditions = ['p.scope = $2::discussion_scope', 'p.deleted_at IS NULL'];
 
   if (scope === DISCUSSION_SCOPES.SUBJECT) {
     params.push(subjectPgId);
@@ -155,7 +181,11 @@ export async function listPostsByFeed(
   return result.rows;
 }
 
-export async function updatePostById(postPgId, { title, body }, { executor } = {}) {
+export async function updatePostById(
+  postPgId,
+  { title, body },
+  { executor, viewerPgId = null } = {}
+) {
   assertUuid(postPgId, 'postId');
   const db = resolvePgExecutor(executor);
   const assignments = [];
@@ -182,7 +212,47 @@ export async function updatePostById(postPgId, { title, body }, { executor } = {
     );
   }
 
-  return findPostWithSubjectById(postPgId, { executor: db });
+  return findPostWithSubjectById(postPgId, { executor: db, viewerPgId });
+}
+
+export async function insertPostLike(postPgId, userPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  assertUuid(userPgId, 'userPgId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    `
+      INSERT INTO discussion_post_likes (post_id, user_id)
+      VALUES ($1::uuid, $2::uuid)
+      ON CONFLICT (post_id, user_id) DO NOTHING
+    `,
+    [postPgId, userPgId]
+  );
+  return result.rowCount > 0;
+}
+
+export async function deletePostLike(postPgId, userPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  assertUuid(userPgId, 'userPgId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    `
+      DELETE FROM discussion_post_likes
+      WHERE post_id = $1::uuid
+        AND user_id = $2::uuid
+    `,
+    [postPgId, userPgId]
+  );
+  return result.rowCount > 0;
+}
+
+export async function countPostLikes(postPgId, { executor } = {}) {
+  assertUuid(postPgId, 'postId');
+  const db = resolvePgExecutor(executor);
+  const result = await db.query(
+    'SELECT COUNT(*)::int AS count FROM discussion_post_likes WHERE post_id = $1::uuid',
+    [postPgId]
+  );
+  return Number(result.rows[0]?.count ?? 0);
 }
 
 export async function softDeletePostById(postPgId, deletedByPgId, { executor } = {}) {
@@ -212,4 +282,7 @@ export const socialDiscussionRepository = {
   listPostsByFeed,
   updatePostById,
   softDeletePostById,
+  insertPostLike,
+  deletePostLike,
+  countPostLikes,
 };

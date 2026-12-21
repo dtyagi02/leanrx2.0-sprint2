@@ -11,6 +11,7 @@ import { PostCard } from '../components/social/PostCard.jsx';
 import {
   deletePostThunk,
   fetchPostByIdThunk,
+  togglePostLikeThunk,
   updatePostThunk,
 } from '../store/socialSlice.js';
 
@@ -22,6 +23,9 @@ export function PostDetailPage() {
   const post = useSelector((state) => state.social?.activePost);
   const loading = useSelector((state) => Boolean(state.social?.activePostLoading));
   const error = useSelector((state) => state.social?.activePostError);
+  const likePending = useSelector((state) =>
+    Boolean(state.social?.likePendingByPostId?.[post?.id])
+  );
 
   const loadPost = useCallback(() => {
     dispatch(fetchPostByIdThunk(postId));
@@ -42,6 +46,12 @@ export function PostDetailPage() {
         : '/student/community';
     await dispatch(deletePostThunk(id)).unwrap();
     navigate(targetBackTo, { replace: true });
+  }
+
+  async function handleToggleLike(targetPost) {
+    await dispatch(
+      togglePostLikeThunk({ postId: targetPost.id, nextLiked: !targetPost.likedByMe })
+    ).unwrap();
   }
 
   if (loading && !post) {
@@ -126,6 +136,8 @@ export function PostDetailPage() {
           linkToPost={false}
           onEdit={handleEdit}
           onDelete={handleDelete}
+          onToggleLike={handleToggleLike}
+          likePending={likePending}
         />
 
         <CommentSection post={post} isArchived={isArchived} />

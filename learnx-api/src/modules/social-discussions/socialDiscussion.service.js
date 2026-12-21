@@ -73,6 +73,7 @@ export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjec
   const rows = await socialDiscussionRepository.listPostsByFeed({
     scope,
     subjectPgId,
+    viewerPgId,
     limit,
     cursor: decodedCursor,
   });
@@ -108,6 +109,7 @@ export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjec
 async function resolveAuthorizedPost({ postId, viewerPgId, mutating = false, executor }) {
   const initialPost = await socialDiscussionRepository.findPostWithSubjectById(postId, {
     executor,
+    viewerPgId,
   });
   if (!initialPost) {
     throw notFound('Post not found');
@@ -128,7 +130,10 @@ async function resolveAuthorizedPost({ postId, viewerPgId, mutating = false, exe
     if (!lockedPostId) {
       throw notFound('Post not found');
     }
-    post = await socialDiscussionRepository.findPostWithSubjectById(postId, { executor });
+    post = await socialDiscussionRepository.findPostWithSubjectById(postId, {
+      executor,
+      viewerPgId,
+    });
     if (!post) {
       throw notFound('Post not found');
     }
@@ -175,7 +180,7 @@ export async function updateDiscussionPost({ postId, viewerPgId, title, body }) 
     const updated = await socialDiscussionRepository.updatePostById(
       postId,
       { title, body },
-      { executor: client }
+      { executor: client, viewerPgId }
     );
     return toPostResponse(updated, viewerPgId);
   });
@@ -196,4 +201,82 @@ export async function softDeleteDiscussionPost({ postId, viewerPgId }) {
       deletedAt: deleted.deletedAt,
     };
   });
+}
+
+async function togglePostLike({ postId, viewerPgId, shouldLike }) {
+  return withPgTransaction(async (client) => {
+    const initialPost = await socialDiscussionRepository.findPostWithSubjectById(postId, {
+      executor: client,
+    });
+    if (!initialPost) {
+      throw notFound('Post not found');
+    }
+
+    let lockedSubject = null;
+    if (initialPost.scope === DISCUSSION_SCOPES.SUBJECT && initialPost.subjectId) {
+      lockedSubject = await subjectRepository.findByIdForShare(initialPost.subjectId, {
+        executor: client,
+      });
+    }
+
+    const lockedPostId = await socialDiscussionRepository.lockPostByIdForShare(postId, {
+      executor: client,
+    });
+    if (!lockedPostId) {
+      throw notFound('Post not found');
+    }
+
+    const post = await socialDiscussionRepository.findPostWithSubjectById(postId, {
+      executor: client,
+      viewerPgId,
+    });
+    if (!post) {
+      throw notFound('Post not found');
+    }
+
+    if (post.scope === DISCUSSION_SCOPES.SUBJECT) {
+      await assertSubjectDiscussionAccess({
+        studentPgId: viewerPgId,
+        subjectPgId: post.subjectId,
+        subject: lockedSubject ?? {
+          id: post.subjectId,
+          isArchived: post.subjectIsArchived,
+        },
+        requireWritable: false,
+        executor: client,
+      });
+    }
+
+    if (post.deletedAt !== null) {
+      throw notFound('Post not found');
+    }
+
+    const isArchived = lockedSubject ? lockedSubject.isArchived : post.subjectIsArchived;
+    if (post.scope === DISCUSSION_SCOPES.SUBJECT && isArchived) {
+      throw conflict('This subject is archived and discussions are read-only');
+    }
+
+    const changed = shouldLike
+      ? await socialDiscussionRepository.insertPostLike(post.id, viewerPgId, { executor: client })
+      : await socialDiscussionRepository.deletePostLike(post.id, viewerPgId, { executor: client });
+
+    const likesCount = await socialDiscussionRepository.countPostLikes(post.id, {
+      executor: client,
+    });
+
+    return {
+      postId: post.id,
+      liked: Boolean(shouldLike),
+      likesCount,
+      changed,
+    };
+  });
+}
+
+export async function likeDiscussionPost({ postId, viewerPgId }) {
+  return togglePostLike({ postId, viewerPgId, shouldLike: true });
+}
+
+export async function unlikeDiscussionPost({ postId, viewerPgId }) {
+  return togglePostLike({ postId, viewerPgId, shouldLike: false });
 }

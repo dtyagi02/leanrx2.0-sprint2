@@ -129,8 +129,8 @@ erDiagram
   subjects ||--o{ discussion_posts : "scopes (ON DELETE RESTRICT)"
   discussion_posts ||--o{ discussion_comments : "contains"
   discussion_comments ||--o{ discussion_comments : "replies (max depth 1)"
-  discussion_posts ||--o{ post_likes : "liked by"
-  users ||--o{ post_likes : "likes"
+  discussion_posts ||--o{ discussion_post_likes : "liked by"
+  users ||--o{ discussion_post_likes : "likes"
   discussion_posts ||--o{ content_reports : "reported"
   discussion_comments ||--o{ content_reports : "reported"
   users ||--o{ content_reports : "reports / reviews"
@@ -267,7 +267,7 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 
 ---
 
-### 2.6 `post_likes` (Migration `0009`)
+### 2.6 `discussion_post_likes` (Migration `0009`)
 
 | Column | Type | Nullability | Default | References / Notes |
 |---|---|---|---|---|
@@ -275,8 +275,8 @@ To preserve subject discussions instead of cascade-deleting them when a course i
 | `user_id` | `UUID` | `NOT NULL` | — | `REFERENCES users(id) ON DELETE CASCADE` |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | Like timestamp |
 
-- **Primary Key:** `PRIMARY KEY (post_id, user_id)`.
-- **Index:** `idx_post_likes_user_post (user_id, post_id, created_at DESC)`.
+- **Primary Key:** `CONSTRAINT pk_discussion_post_likes PRIMARY KEY (post_id, user_id)`.
+- **Index:** `idx_discussion_post_likes_user_post (user_id, post_id, created_at DESC)`.
 
 ---
 

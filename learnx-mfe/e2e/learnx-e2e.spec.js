@@ -409,6 +409,59 @@ test.describe.serial('LearnX LMS Phase 6 Real-Browser E2E & Module Federation Su
     await adminCtx.close();
   });
 
+  test('Social Phase 5: Community post like, detail sync, reload persistence, and unlike', async ({ page }) => {
+    const monitor = attachRuntimeMonitors(page);
+
+    await page.goto('http://localhost:5000/student');
+    await page.locator('input[name="username"]').fill(studentAUsername);
+    await page.locator('input[name="password"]').fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).nth(1).click();
+    await expect(page.getByText('Connected to API')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Community', exact: true }).click();
+    await expect(page).toHaveURL(/\/student\/community$/);
+
+    const postTitle = `Phase 5 Like E2E ${uniqueSuffix}`;
+    await page.getByLabel(/Title/i).fill(postTitle);
+    await page.getByLabel(/Content|Body/i).fill('Verifying post like persistence across feed, detail, and reload.');
+    await page.getByRole('button', { name: 'Publish Post' }).click();
+
+    const feedCard = page.locator('.card', { hasText: postTitle }).first();
+    await expect(feedCard).toBeVisible();
+
+    const feedLikeBtn = feedCard.getByRole('button', { name: /Like\s*0/i });
+    await expect(feedLikeBtn).toHaveAttribute('aria-pressed', 'false');
+    await feedLikeBtn.click();
+
+    const feedLikedBtn = feedCard.getByRole('button', { name: /Liked\s*1/i });
+    await expect(feedLikedBtn).toBeVisible();
+    await expect(feedLikedBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Open Post Detail view and confirm like persists both before and after reload
+    await feedCard.getByRole('link', { name: postTitle }).click();
+    await expect(page).toHaveURL(/\/student\/posts\/[0-9a-f-]+$/);
+
+    const detailLikedBtn = page.getByRole('button', { name: /Liked\s*1/i });
+    await expect(detailLikedBtn).toBeVisible();
+    await expect(detailLikedBtn).toHaveAttribute('aria-pressed', 'true');
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: /Liked\s*1/i })).toHaveAttribute('aria-pressed', 'true');
+
+    // Unlike from Post Detail view and confirm sync back on Community feed
+    await page.getByRole('button', { name: /Liked\s*1/i }).click();
+    const detailUnlikedBtn = page.getByRole('button', { name: /Like\s*0/i });
+    await expect(detailUnlikedBtn).toBeVisible();
+    await expect(detailUnlikedBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await page.getByRole('link', { name: 'Back to Community' }).click();
+    await expect(page).toHaveURL(/\/student\/community$/);
+    const updatedFeedCard = page.locator('.card', { hasText: postTitle }).first();
+    await expect(updatedFeedCard.getByRole('button', { name: /Like\s*0/i })).toHaveAttribute('aria-pressed', 'false');
+
+    monitor.assertClean();
+  });
+
   test('Phase 6D Error Handling: Nonexistent course displays not-found and backend unreachable displays ApiErrorState', async ({ page }) => {
     await page.goto('http://localhost:5000/subjects/65f1a2b3c4d5e6f7a8b9c0d1');
     await expect(page.getByRole('heading', { level: 1, name: 'Course not found' })).toBeVisible();

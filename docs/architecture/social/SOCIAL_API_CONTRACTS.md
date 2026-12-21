@@ -139,10 +139,10 @@
 
 ## 6. Post Likes (`requireAuth`, `requireRole('STUDENT')`)
 
-### `POST /api/social/posts/:postId/likes` & `DELETE /api/social/posts/:postId/likes`
+### `PUT /api/social/posts/:postId/like` & `DELETE /api/social/posts/:postId/like`
 - **Auth / Authz:** Authenticated `STUDENT`, `!blocked`, `validateUuidParam('postId')`.
-- **Evaluation Order:** Post lookup -> if `SUBJECT`, verify eligible enrollment (`403`) -> verify active post (`404`) -> verify `!subject.is_archived` (`409`).
-- **Response (`200`):** `{ postId, liked: true | false, likesCount }`. Executed inside `withPgTransaction()` cleanly under concurrent clicks.
+- **Evaluation Order:** Post lookup -> acquire share locks (`subjects` if `SUBJECT`, then `discussion_posts`) -> if `SUBJECT`, verify eligible enrollment (`403`) -> verify active post (`404`) -> verify `!subject.is_archived` (`409`).
+- **Response (`200`):** `{ postId, liked: true | false, likesCount, changed }`. Executed idempotently inside `withPgTransaction()` (`INSERT ... ON CONFLICT DO NOTHING` / `DELETE`) cleanly under concurrent clicks.
 
 ---
 

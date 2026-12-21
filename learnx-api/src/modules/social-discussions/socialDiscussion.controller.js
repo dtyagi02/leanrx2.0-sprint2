@@ -9,8 +9,10 @@ import {
 import {
   createDiscussionPost,
   getDiscussionPostById,
+  likeDiscussionPost,
   listDiscussionPosts,
   softDeleteDiscussionPost,
+  unlikeDiscussionPost,
   updateDiscussionPost,
 } from './socialDiscussion.service.js';
 
@@ -108,4 +110,20 @@ export const deleteComment = asyncHandler(async (req, res) => {
     viewerPgId: req.user.pgId,
   });
   res.json(deleted);
+});
+
+export const likePost = asyncHandler(async (req, res) => {
+  const result = await likeDiscussionPost({
+    postId: req.params.postId,
+    viewerPgId: req.user.pgId,
+  });
+  res.json(result);
+});
+
+export const unlikePost = asyncHandler(async (req, res) => {
+  const result = await unlikeDiscussionPost({
+    postId: req.params.postId,
+    viewerPgId: req.user.pgId,
+  });
+  res.json(result);
 });

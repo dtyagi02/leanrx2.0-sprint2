@@ -32,9 +32,9 @@ Every subsequent social implementation phase (Phases 2–8) must satisfy backend
    - Reject cross-post `parentCommentId` (`400` / `fk_comments_parent_same_post`), empty/whitespace body (`400` / `23514`), oversized body (`400` / `22001`), and `parent_comment_id` mutation on update (`23514`).
    - Enforce subject enrollment (`403` for `B` & `C`), archived subject read-only (`409` on create/reply/edit/delete), author-only edit/delete (`403`), `{ createdAt, id }` microsecond-exact ascending comment pagination in 2 batched comment queries (no N+1), and deleted parent `[deleted]` placeholder preservation without leaking deleted text.
 
-4. **`social.phase5-likes.test.js`:**
-   - Like/unlike idempotency (`200`), `likedByMe` accuracy, and DB PK `(post_id, user_id)` uniqueness.
-   - Concurrent `Promise.all` likes yielding `likesCount === 1` without `500` errors.
+4. **`social.phase5-post-likes.test.js`:**
+   - Like/unlike idempotency (`200`, `PUT` / `DELETE /api/social/posts/:postId/like`), `likedByMe` accuracy, and DB PK `(post_id, user_id)` uniqueness (`pk_discussion_post_likes`) + `ON DELETE CASCADE` on post/user deletion.
+   - Concurrent `Promise.all` likes yielding `likesCount === 1` without `500` errors, plus `pg_stat_activity` lock-wait serialization of concurrent subject archival vs like/unlike (`409`).
    - Unenrolled `B` & `C` rejected with `403` (no like counts/status leaked); archived subject writes return `409`.
 
 5. **`social.phase6-feeds.test.js`:**
@@ -74,7 +74,7 @@ Every subsequent social implementation phase (Phases 2–8) must satisfy backend
 ## 2. Frontend Unit & Component Tests (`learnx-mfe`, Vitest + RTL)
 
 - `socialService.test.js` & `moderationService.test.js`
-- `socialSlice.test.js` (optimistic like/follow + rollback + `resetSocialData`)
+- `PostLikes.test.jsx` (optimistic like/unlike, rollback, duplicate click guard, cross-view sync, archived read-only) & `socialSlice.test.js` (when standalone slice tests are added)
 - `StudentProfilePage.test.jsx`, `CommunityFeedPage.test.jsx`, `SubjectDiscussionsPage.test.jsx` (including archived read-only notice & `403` gate), `PostDetailPage.test.jsx` (1-level reply enforcement & deleted parent tombstone), `ModerationQueuePage.test.jsx` + `SubjectsPage` archival fallback test.
 
 ---

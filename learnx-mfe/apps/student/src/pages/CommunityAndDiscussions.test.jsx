@@ -20,6 +20,8 @@ vi.mock('@shared/services/socialService.js', () => ({
     createReply: vi.fn(),
     updateComment: vi.fn(),
     deleteComment: vi.fn(),
+    likePost: vi.fn(),
+    unlikePost: vi.fn(),
   },
 }));
 

@@ -256,4 +256,35 @@ describe('socialService', () => {
     const removed = await socialService.deleteComment(COMMENT_UUID);
     expect(removed.deleted).toBe(true);
   });
+
+  it('calls PUT and DELETE /social/posts/:postId/like for liking and unliking posts', async () => {
+    const postUuid = '11111111-1111-4111-8111-111111111111';
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({ postId: postUuid, liked: true, likesCount: 4, changed: true }),
+    });
+
+    const likeRes = await socialService.likePost(postUuid);
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining(`/social/posts/${postUuid}/like`),
+      expect.objectContaining({ method: 'PUT', credentials: 'include' })
+    );
+    expect(likeRes).toEqual({ postId: postUuid, liked: true, likesCount: 4, changed: true });
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({ postId: postUuid, liked: false, likesCount: 3, changed: true }),
+    });
+
+    const unlikeRes = await socialService.unlikePost(postUuid);
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining(`/social/posts/${postUuid}/like`),
+      expect.objectContaining({ method: 'DELETE', credentials: 'include' })
+    );
+    expect(unlikeRes).toEqual({ postId: postUuid, liked: false, likesCount: 3, changed: true });
+  });
 });

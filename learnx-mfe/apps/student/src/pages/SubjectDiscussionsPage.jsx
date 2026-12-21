@@ -15,6 +15,7 @@ import {
   deletePostThunk,
   feedKeyFor,
   fetchPostsFeedThunk,
+  togglePostLikeThunk,
   updatePostThunk,
 } from '../store/socialSlice.js';
 
@@ -23,6 +24,7 @@ export function SubjectDiscussionsPage() {
   const dispatch = useDispatch();
   const key = feedKeyFor({ feed: 'subject', subjectId });
   const feedState = useSelector((state) => state.social?.feedsByKey?.[key]);
+  const likePendingByPostId = useSelector((state) => state.social?.likePendingByPostId || {});
   const [subjectMeta, setSubjectMeta] = useState(null);
 
   const items = feedState?.items || [];
@@ -69,6 +71,12 @@ export function SubjectDiscussionsPage() {
 
   async function handleDelete(postId) {
     await dispatch(deletePostThunk(postId)).unwrap();
+  }
+
+  async function handleToggleLike(post) {
+    await dispatch(
+      togglePostLikeThunk({ postId: post.id, nextLiked: !post.likedByMe })
+    ).unwrap();
   }
 
   if (loading && items.length === 0 && !error) {
@@ -161,6 +169,8 @@ export function SubjectDiscussionsPage() {
                 post={post}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
+                onToggleLike={handleToggleLike}
+                likePending={Boolean(likePendingByPostId[post.id])}
               />
             ))}
 
