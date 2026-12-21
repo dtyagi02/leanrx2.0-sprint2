@@ -4,6 +4,7 @@ import {
   decodeChronologicalCursor,
   encodeChronologicalCursor,
 } from '../../utils/socialCursor.js';
+import { socialProfileRepository } from '../social-profiles/socialProfile.repository.js';
 import { subjectRepository } from '../subjects/subject.repository.js';
 import { DISCUSSION_SCOPES } from './socialDiscussion.constants.js';
 import { toPostResponse } from './socialDiscussion.mapper.js';
@@ -48,10 +49,19 @@ export async function createDiscussionPost({ viewerPgId, scope, subjectId, title
   });
 }
 
-export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjectId, limit = 20, cursor }) {
+export async function listDiscussionPosts({
+  viewerPgId,
+  feed = 'general',
+  subjectId,
+  authorId,
+  q = '',
+  limit = 20,
+  cursor,
+}) {
   const decodedCursor = decodeChronologicalCursor(cursor);
   let scope = DISCUSSION_SCOPES.GENERAL;
   let subjectPgId = null;
+  let authorPgId = null;
 
   if (feed === 'subject') {
     scope = DISCUSSION_SCOPES.SUBJECT;
@@ -68,12 +78,24 @@ export async function listDiscussionPosts({ viewerPgId, feed = 'general', subjec
     });
 
     subjectPgId = subject.id;
+  } else if (feed === 'author') {
+    const author = await socialProfileRepository.findActiveStudentProfileByExternalId(
+      authorId,
+      viewerPgId
+    );
+    if (!author) {
+      throw notFound('Student not found');
+    }
+    authorPgId = author.id;
   }
 
   const rows = await socialDiscussionRepository.listPostsByFeed({
+    feed,
     scope,
     subjectPgId,
+    authorPgId,
     viewerPgId,
+    q,
     limit,
     cursor: decodedCursor,
   });

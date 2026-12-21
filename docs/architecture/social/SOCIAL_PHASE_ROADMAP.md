@@ -8,7 +8,7 @@ flowchart LR
   P3["Social Phase 3<br/>Posts, Discussions & Archival<br/>(Complete - 0007)"]
   P4["Social Phase 4<br/>Comments & 1-Level Replies<br/>(Complete - 0008)"]
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
-  P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Not Started)"]
+  P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
   P7["Social Phase 7<br/>Moderation, Immutability & Hardening<br/>(Not Started - 0010)"]
   P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Not Started)"]
 
@@ -69,13 +69,13 @@ flowchart LR
 
 ---
 
-## Social Phase 6: Personalized Feeds, Discovery & Standardized Pagination
+## Social Phase 6: Personalized Feeds, Discovery & Standardized Pagination — **COMPLETE**
 - **Dependencies:** Social Phases 2–5.
-- **Database Changes:** None required (reuses `0006`–`0009` composite/partial indexes).
-- **Backend Changes:** Full `GET /api/social/posts` (`general`, `following`, `subject`, `author`, `?q=`), standardized `{ createdAt, id }` cursor validation, explicit `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` inside `viewer_enrollments` CTEs and profile `postsCount`.
-- **Frontend Changes:** Following tab, Profile posts list, search bar, student discovery search, `FeedPagination.jsx`.
-- **Test Requirements:** `social.phase6-feeds.test.js` + RTL tests + LMS regression.
-- **Acceptance Criteria:** Zero duplicates/skips under concurrent inserts, zero N+1 queries, zero restricted `SUBJECT` leakage in `following`/search/profile feeds.
+- **Database Changes:** None added (reuses `0001`–`0009` indexes: `idx_posts_general_feed`, `idx_posts_subject_feed`, `idx_posts_author_feed`, `student_follows_pkey`, `idx_student_follows_follower_created`, `idx_enrollments_student_status`).
+- **Backend Changes:** Full `GET /api/social/posts` (`general`, `following`, `subject`, `author`, submit-only `?q=` using `ESCAPE E'\\'`), standardized `{ createdAt, id }` microsecond-precision cursor validation, explicit `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')` inside `viewer_enrollments` CTEs, orphaned-author rules (`author_id IS NULL` preserved in `general`/`subject`, excluded in `following`/`author`), and viewer-scoped profile `postsCount`.
+- **Frontend Changes:** `CommunityFeedPage.jsx` General/Following tabs + submit-only search (`Enter`/`Search`/`Clear`, reset on tab switch), `StudentProfilePage.jsx` own/peer author posts (`Find Students` preserved on own profile only), `FeedPagination.jsx`, `socialSlice.js` (`feedKeyFor`, `profilesByKey` `postsCount` sync across create/delete, `invalidateFollowingFeeds`, `resetSocialData` session isolation).
+- **Test Requirements:** `social.phase6-feeds.test.js` + `PostFeeds.test.jsx` + `StudentProfilePage.test.jsx` + `socialService.test.js` + Playwright Phase 6 E2E + LMS regression.
+- **Acceptance Criteria:** Zero duplicate rows for unchanged records across keyset traversal, zero N+1 queries, zero restricted `SUBJECT` leakage in `following`/search/author/profile counts, verified via populated `EXPLAIN (ANALYZE, BUFFERS)`.
 - **Out of Scope:** Moderation & reporting.
 
 ---

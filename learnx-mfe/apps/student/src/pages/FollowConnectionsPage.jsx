@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useDispatch } from 'react-redux';
 import { Link, useParams } from 'react-router-dom';
 import { ApiErrorState } from '@shared/components/ApiErrorState.jsx';
 import { Card } from '@shared/components/Card.jsx';
@@ -7,9 +8,14 @@ import { PageSection } from '@shared/components/PageHeader.jsx';
 import { Skeleton } from '@shared/components/Skeleton.jsx';
 import { socialService } from '@shared/services/socialService.js';
 import { FollowButton } from '../components/social/FollowButton.jsx';
+import {
+  adjustOwnProfileFollowingCount,
+  invalidateFollowingFeeds,
+} from '../store/socialSlice.js';
 
 export function FollowConnectionsPage({ mode = 'followers' }) {
   const { studentId } = useParams();
+  const dispatch = useDispatch();
   const [profile, setProfile] = useState(null);
   const [items, setItems] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
@@ -74,6 +80,9 @@ export function FollowConnectionsPage({ mode = 'followers' }) {
       )
     );
     try {
+      const targetItem = previousItems.find((item) => item.id === targetId);
+      const viewerDelta =
+        Boolean(targetItem?.isFollowing) === Boolean(nextFollowing) ? 0 : nextFollowing ? 1 : -1;
       const res = nextFollowing
         ? await socialService.followStudent(targetId)
         : await socialService.unfollowStudent(targetId);
@@ -82,6 +91,10 @@ export function FollowConnectionsPage({ mode = 'followers' }) {
           item.id === targetId ? { ...item, isFollowing: res.following } : item
         )
       );
+      if (viewerDelta !== 0) {
+        dispatch(adjustOwnProfileFollowingCount(viewerDelta));
+      }
+      dispatch(invalidateFollowingFeeds());
     } catch (err) {
       setItems(previousItems);
       setActionError(err.message || 'Unable to update follow status');

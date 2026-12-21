@@ -35,15 +35,15 @@ Playwright E2E tests register unique timestamped student accounts (`e2e_alice_<t
 ## 4. Executing Tests
 
 ```powershell
-# 1. Backend tests (22 files, 125 tests — PostgreSQL integration, security, GraphQL workspace & Social Phase 2–5)
+# 1. Backend tests (23 files, 129 tests — PostgreSQL integration, security, GraphQL workspace & Social Phase 2–6)
 cd learnx-api
 npm test
 
-# 2. Frontend unit & component tests (23 files, 133 tests — includes graphqlService, Redux workspace/social & Phase 2–5 RTL suites)
+# 2. Frontend unit & component tests (24 files, 138 tests — includes graphqlService, Redux workspace/social & Phase 2–6 RTL suites)
 cd ..\learnx-mfe
 npm run test:run
 
-# 3. Production builds + Real-browser Playwright E2E (5 scenarios including Social Phase 5 Likes)
+# 3. Production builds + Real-browser Playwright E2E (6 scenarios including Social Phase 5 Likes & Phase 6 Feeds/Profile Posts)
 npm run build
 npm run test:e2e
 ```

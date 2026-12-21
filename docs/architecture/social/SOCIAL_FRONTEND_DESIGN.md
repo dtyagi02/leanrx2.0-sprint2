@@ -13,11 +13,11 @@ All social UI integrates cleanly into `learnx-mfe/` (`host`, `student`, `admin`,
 ### 1.2 Student MFE Routes (`apps/student/src/StudentApp.jsx`)
 | Route Path | Page Component | Purpose |
 |---|---|---|
-| `/student/community` | `CommunityFeedPage.jsx` | General & Following tabs, post search, student discovery search, composer, keyset pagination |
-| `/student/subjects/:subjectId/discussions` | `SubjectDiscussionsPage.jsx` | Enrolled subject group discussions (`403` -> Enrollment required CTA; archived subject -> read-only notice) |
+| `/student/community` | `CommunityFeedPage.jsx` | General & Following tabs, submit-only post search (Enter / Search / Clear, scoped per tab), composer (`General`), `FeedPagination` |
+| `/student/subjects/:subjectId/discussions` | `SubjectDiscussionsPage.jsx` | Enrolled subject group discussions (`403` -> Enrollment required CTA; archived subject -> read-only notice), `FeedPagination` |
 | `/student/posts/:postId` | `PostDetailPage.jsx` | Single post view, likes, 1-level comments & replies, edit/delete, report modal |
-| `/student/profile` | `StudentProfilePage.jsx` | Own profile view/edit (`name`, `bio`, immutable `username`), counters, posts |
-| `/student/profile/:studentId` | `StudentProfilePage.jsx` | Public student profile view, follow/unfollow toggle, viewer-permitted posts |
+| `/student/profile` | `StudentProfilePage.jsx` | Own profile view/edit (`name`, `bio`, immutable `username`), viewer-scoped `postsCount` & `Your Posts` feed, `Find Students` discovery |
+| `/student/profile/:studentId` | `StudentProfilePage.jsx` | Peer student profile view, follow/unfollow toggle, viewer-scoped author `Posts` feed (`Find Students` hidden) |
 | `/student/profile/:studentId/followers` & `/following` | `FollowConnectionsPage.jsx` | Keyset-paginated followers/following list (`{ createdAt, id }`) |
 
 *(Shortcut in `SubjectTopicsPage.jsx`: enrolled students see a "Course Discussions" link to `/student/subjects/${subjectId}/discussions`.)*
@@ -37,7 +37,7 @@ All social UI integrates cleanly into `learnx-mfe/` (`host`, `student`, `admin`,
   - `LikeButton.jsx` — Accessible `aria-pressed` control + optimistic rollback (disabled when `subject.isArchived`).
   - `FollowButton.jsx` — `Follow` / `Following` accessible toggle + optimistic rollback.
   - `StudentProfileHeader.jsx` — Name, `@username`, bio, counters, `Edit Profile` modal (`name`, `bio`).
-  - `FeedPagination.jsx` — `Load more` cursor button wired to `{ nextCursor, hasNextPage }`.
+  - `FeedPagination.jsx` — Reusable `Load more` cursor pagination (`hasNextPage`, disabled `loadingMore`, inline `appendError` retry without clearing loaded items).
   - `ReportDialog.jsx` — Reuses shared `Modal.jsx` (Radix Dialog).
 
 ---
@@ -47,15 +47,15 @@ All social UI integrates cleanly into `learnx-mfe/` (`host`, `student`, `admin`,
 | Data / Concern | Owner | Rationale |
 |---|---|---|
 | Existing LMS data (`subjects`, `enrollments`, `topics`, `questions`, `resources`, `progress`, `attempts`, `analytics`) | `studentDataSlice.js` | Untouched; keeps LMS GraphQL workspace fast and isolated. |
-| Social Feeds (`feedsByKey`), Active Post & Comments (`commentsByPostId`), Optimistic Comment Edits/Deletes & Post Likes | `socialSlice.js` | Shares post, comment count, optimistic comment edit/delete, and post like/unlike rollback state cleanly across feeds and `PostDetailPage.jsx`. |
+| Social Feeds (`feedsByKey`), Cached Viewer Profiles (`profilesByKey`), Active Post & Comments (`commentsByPostId`), Optimistic Comment Edits/Deletes & Post Likes | `socialSlice.js` | Shares post, viewer-scoped profile `postsCount`, comment count, optimistic comment edit/delete, and post like/unlike rollback state cleanly across feeds and `PostDetailPage.jsx`; cleared via `resetSocialData()` whenever `user.id`/`role` changes. |
 | Draft inputs, reply/edit boxes, search input, report dialog, Admin moderation queue & audit logs | Local `useState` | Ephemeral UI and Admin workflows stay isolated from Student Redux state. |
 | HTTP transport & session revocation | `socialService.js` & `moderationService.js` | Built atop `apiClient.request()` (`credentials: 'include'`, `learnx:unauthorized` on `401` / blocked `403`, `ApiError` error extraction). |
 
 ### Optimistic Updates, Rollback & Cache Invalidation
 1. **Like / Unlike (`togglePostLikeThunk`):** Optimistically flips `likedByMe` / `likesCount` across matching entries in `feedsByKey` + `activePost`; reconciles exact server response or rolls back snapshot on `4xx`/`5xx`/`409`.
-2. **Follow / Unfollow (`toggleFollowThunk`):** Optimistically updates `isFollowing` / `followersCount` / `followingCount`; rolls back on error; marks `following` feed stale (`needsRefresh: true`).
-3. **Post Create / Edit / Soft Delete:** Server-confirmed (non-optimistic) before updating `feedsByKey` and invalidating stale profile counts.
-4. **Logout / Blocked Session (`resetSocialData`):** `StudentApp.jsx` dispatches `resetSocialData()` alongside `resetStudentData()` whenever `!user || user.role !== 'STUDENT'`.
+2. **Follow / Unfollow:** Optimistically updates `isFollowing` / `followersCount` / viewer `followingCount`; rolls back on error; marks `following` feeds stale (`needsRefresh: true`).
+3. **Post Create / Soft Delete & Profile `postsCount` Synchronization:** Server-confirmed (non-optimistic) before updating `feedsByKey`; `createPostThunk.fulfilled` prepends/refreshes relevant feeds and increments `postsCount` on `'me'` and `profilesByKey[author.id]`; `deletePostThunk.fulfilled` removes the post from all feeds and decrements `postsCount` on `'me'` (if `isAuthor`) and `profilesByKey[author.id]` — keeping `postsCount` synchronized even when deleted from another route while profile state remains cached.
+4. **Logout / Blocked Session / User Switch (`resetSocialData`):** `StudentApp.jsx` dispatches `resetSocialData()` whenever `!user || user.role !== 'STUDENT'` or on sign-out, ensuring viewer-specific `postsCount` and feed caches never carry over across authenticated sessions.
 
 ---
 

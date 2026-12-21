@@ -4,7 +4,7 @@
 **Authentication:** `learnx_token` HttpOnly cookie or `Authorization: Bearer <jwt>` checked on every route via `requireAuth`.  
 **Error Contract:** Matches `ApiError` (`{ timestamp, status, message, fieldErrors }`).  
 **Identity Rule:** Author, follower, liker, reporter, and moderator IDs are **always** taken from `req.user.pgId`.  
-**Rate Limiting:** All social write endpoints (`POST`, `PATCH`, `DELETE` under `/api/social/*`) enforce `socialWriteLimiter` (`60 requests / 15 min` in dev/prod; `1000` in `NODE_ENV === 'test'`).
+**Rate Limiting:** All social write endpoints (`POST`, `PUT`, `PATCH`, `DELETE` under `/api/social/*`) enforce `socialWriteLimiter` (`60 requests / 15 min` in dev/prod; `1000` in `NODE_ENV === 'test'`).
 
 ---
 
@@ -96,9 +96,11 @@
 - **Auth / Authz:** Authenticated `STUDENT`, `!blocked`.
 - **Query:** `feed` (`'general'` default \| `'following'` \| `'subject'` \| `'author'`), `subjectId` (required if `feed === 'subject'`), `authorId` (required if `feed === 'author'`), `q` (`0..100`), `limit` (`1..50`, default `20`), `cursor` (`{ createdAt, id }`).
 - **Checks:**
-  - `feed === 'subject'`: verify subject exists (`404`) and eligible enrollment (`403`). (Note: returns `200` even if `subject.is_archived = TRUE`, with `subject.isArchived: true` so UI displays read-only banner.)
-  - `feed === 'author'`: verify target active `STUDENT` (`404` if missing/blocked/admin).
-  - `feed === 'following'`, `feed === 'author'`, and `general` + `?q=`: SQL CTE filters `viewer_enrollments` with `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')`.
+  - `feed === 'general'`: returns `GENERAL` posts, preserving orphaned posts (`author_id IS NULL`, `author: null`) while excluding blocked/non-student authors.
+  - `feed === 'subject'`: verify subject exists (`404`) and eligible enrollment (`403`); preserves orphaned posts (`author_id IS NULL`, `author: null`) and returns `200` even if `subject.is_archived = TRUE` (with `subject.isArchived: true`).
+  - `feed === 'author'`: verify target active non-blocked `STUDENT` (`404 Student not found` if missing/blocked/admin); returns active `STUDENT` author's `GENERAL` + viewer-enrolled `SUBJECT` posts.
+  - `feed === 'following'`: matches active non-blocked followed `STUDENT` authors (`student_follows`) across `GENERAL` + viewer-enrolled `SUBJECT` posts.
+  - `viewer_enrollments` CTE (`status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')`) and `?q=` keyword filter (`ESCAPE E'\\'`) apply inside SQL before `LIMIT + 1` across all feed modes.
 - **Response (`200`):** `{ items: [PostItem], nextCursor, hasNextPage }`.
 
 ### `GET /api/social/posts/:postId`, `PATCH /api/social/posts/:postId`, `DELETE /api/social/posts/:postId`

@@ -6,7 +6,8 @@
 
 All social lists—feeds, comments, student discovery search, follower/following lists, moderation reports, and audit logs—use **keyset (cursor-based) pagination** rather than `OFFSET / LIMIT`:
 
-- **Stability under concurrent inserts:** Anchoring on `(created_at, id)` or `(LOWER(username), id)` prevents duplicates or skipped rows when new posts, follows, registrations, or reports arrive between page requests.
+- **Within-request vs across-request semantics:** Each `GET` request runs inside its own PostgreSQL query snapshot; independent HTTP requests do **not** share a database snapshot (`REPEATABLE READ` across pages).
+- **Ordered boundary stability:** Ordering deterministically by `ORDER BY created_at DESC, id DESC` (or `ASC` for comments / username search) with composite `(created_at, id)` predicates ensures unchanged records never duplicate across normal keyset traversal, soft deletions between pages never invalidate the cursor values themselves, and late-committing rows inserted after Page 1 only appear on subsequent pages if their `(created_at, id)` sort key falls strictly below Page 1's boundary cursor.
 - **Constant index seek:** Avoids linear `O(offset)` scans on deep pages by seeking directly on composite B-tree / partial indexes.
 - **Zero count overhead:** Queries request `LIMIT + 1` rows; `hasNextPage = rows.length > limit`.
 
@@ -36,7 +37,7 @@ Every feed query enforces the explicit enrollment eligibility rule (`status IN (
 WITH viewer_enrollments AS (
   SELECT subject_id
   FROM enrollments
-  WHERE student_id = $1
+  WHERE student_id = $1::uuid
     AND status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')
 ),
 page_posts AS (
@@ -50,13 +51,19 @@ page_posts AS (
     p.created_at,
     p.updated_at
   FROM discussion_posts p
+  LEFT JOIN users a ON a.id = p.author_id
   WHERE p.deleted_at IS NULL
-    AND p.moderation_status = 'ACTIVE'
-    -- Feed mode predicate (general | following | subject | author + optional search)
+    -- Orphaned & active author gate applied BEFORE LIMIT + 1:
+    --   general / subject: (p.author_id IS NULL OR (a.role = 'STUDENT' AND a.blocked = FALSE))
+    --   following / author: (p.author_id IS NOT NULL AND a.role = 'STUDENT' AND a.blocked = FALSE)
+    -- Feed mode predicate (general | following | subject | author)
+    -- Cross-subject visibility gate:
     AND (
       p.scope = 'GENERAL'
       OR EXISTS (SELECT 1 FROM viewer_enrollments ve WHERE ve.subject_id = p.subject_id)
     )
+    -- Optional keyword search (built only when trimmed q is non-empty):
+    -- AND (p.title ILIKE $likePattern ESCAPE E'\\' OR p.body ILIKE $likePattern ESCAPE E'\\')
     AND (
       $cursorCreatedAt::timestamptz IS NULL
       OR (p.created_at, p.id) < ($cursorCreatedAt::timestamptz, $cursorId::uuid)
@@ -76,15 +83,15 @@ SELECT
   COALESCE(lc.likes_count, 0)::int AS likes_count,
   COALESCE(cc.comments_count, 0)::int AS comments_count,
   EXISTS (
-    SELECT 1 FROM post_likes pl
-    WHERE pl.post_id = pp.id AND pl.user_id = $1
+    SELECT 1 FROM discussion_post_likes pl
+    WHERE pl.post_id = pp.id AND pl.user_id = $1::uuid
   ) AS liked_by_me
 FROM page_posts pp
 LEFT JOIN users u ON u.id = pp.author_id
 LEFT JOIN subjects s ON s.id = pp.subject_id
 LEFT JOIN LATERAL (
   SELECT COUNT(*) AS likes_count
-  FROM post_likes pl
+  FROM discussion_post_likes pl
   WHERE pl.post_id = pp.id
 ) lc ON TRUE
 LEFT JOIN LATERAL (
@@ -92,10 +99,11 @@ LEFT JOIN LATERAL (
   FROM discussion_comments c
   WHERE c.post_id = pp.id
     AND c.deleted_at IS NULL
-    AND c.moderation_status = 'ACTIVE'
 ) cc ON TRUE
 ORDER BY pp.created_at DESC, pp.id DESC;
 ```
+
+*(Note: `moderation_status = 'ACTIVE'` predicates are introduced in Phase 7 migration `0010` and must be omitted from Phase 6 SQL queries.)*
 
 - **Zero N+1:** Author, subject (`isArchived`), `likesCount`, `commentsCount`, and `likedByMe` resolve in **1 SQL query** over at most `limit + 1` rows.
 - **No Metadata Leakage:** Profile `postsCount` (`GET /api/social/profiles/:studentId`) uses the exact same `viewer_enrollments` predicate (`p.scope = 'GENERAL' OR EXISTS (...)` with `status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')`).
@@ -104,11 +112,11 @@ ORDER BY pp.created_at DESC, pp.id DESC;
 
 ## 4. Feed Mode Predicates & Profile Search Query
 
-- **`feed=general`:** `p.scope = 'GENERAL'`
-- **`feed=following`:** `EXISTS (SELECT 1 FROM student_follows sf WHERE sf.follower_id = $1 AND sf.following_id = p.author_id)` *(restricted automatically by `viewer_enrollments` above)*
-- **`feed=subject`:** Pre-checked for subject existence (`404`) + caller eligible enrollment (`403`), then `p.scope = 'SUBJECT' AND p.subject_id = $subjectPgId`
-- **`feed=author`:** Pre-checked for active target `STUDENT` (`404`), then `p.author_id = $targetAuthorPgId` *(restricted automatically by `viewer_enrollments` above)*
-- **`?q=` Search:** `AND (p.title ILIKE $likePattern OR p.body ILIKE $likePattern)` using `escapeSqlLikePattern()` inside `page_posts`.
+- **`feed=general`:** `p.scope = 'GENERAL'` with `(p.author_id IS NULL OR (a.role = 'STUDENT' AND a.blocked = FALSE))` (preserves orphaned posts with `author: null`)
+- **`feed=following`:** `p.author_id IS NOT NULL AND a.role = 'STUDENT' AND a.blocked = FALSE AND EXISTS (SELECT 1 FROM student_follows sf WHERE sf.follower_id = $1::uuid AND sf.following_id = p.author_id)` *(restricted automatically by `viewer_enrollments` above; supported by `student_follows_pkey` `(follower_id, following_id)` / `idx_student_follows_follower_created` + `idx_posts_author_feed`)*
+- **`feed=subject`:** Pre-checked for subject existence (`404`) + caller eligible enrollment (`403`), then `p.scope = 'SUBJECT' AND p.subject_id = $subjectPgId::uuid` with `(p.author_id IS NULL OR (a.role = 'STUDENT' AND a.blocked = FALSE))`
+- **`feed=author`:** Pre-checked for active non-blocked target `STUDENT` (`404` otherwise), then `p.author_id = $targetAuthorPgId::uuid AND a.role = 'STUDENT' AND a.blocked = FALSE` *(restricted automatically by `viewer_enrollments` above)*
+- **`?q=` Search:** `AND (p.title ILIKE $likePattern ESCAPE E'\\' OR p.body ILIKE $likePattern ESCAPE E'\\')` using `escapeSqlLikePattern()` inside `page_posts` (standardized PostgreSQL `ESCAPE E'\\'` syntax regardless of string escaping settings).
 - **`GET /api/social/profiles/search`:**
   ```sql
   SELECT
@@ -122,8 +130,8 @@ ORDER BY pp.created_at DESC, pp.id DESC;
     AND u.blocked = FALSE
     AND (
       $likePattern::text IS NULL
-      OR u.username ILIKE $likePattern
-      OR u.name ILIKE $likePattern
+      OR u.username ILIKE $likePattern ESCAPE E'\\'
+      OR u.name ILIKE $likePattern ESCAPE E'\\'
     )
     AND (
       $cursorSortKey::text IS NULL
@@ -139,3 +147,17 @@ ORDER BY pp.created_at DESC, pp.id DESC;
 
 1. **Query 1:** `LIMIT + 1` top-level comments (`parent_comment_id IS NULL`) matching `idx_comments_post_top_level`, preserving deleted/moderated parents only when an active reply exists (`EXISTS (SELECT 1 FROM discussion_comments r WHERE r.parent_comment_id = c.id AND r.deleted_at IS NULL AND r.moderation_status = 'ACTIVE')`).
 2. **Query 2:** Single batched query (`WHERE c.parent_comment_id = ANY($1::uuid[]) AND c.deleted_at IS NULL AND c.moderation_status = 'ACTIVE' ORDER BY c.created_at ASC, c.id ASC`) hydrating all replies for the page.
+
+---
+
+## 6. Populated `EXPLAIN (ANALYZE, BUFFERS)` Verification (`0001`–`0009` on 2,000 Posts)
+
+Verified against `learnx_test` seeded with 60 students, 10 subjects, 15 follow edges, 4 enrollments, and 2,000 `discussion_posts`:
+- **General feed (`LIMIT 21`):** `Index Scan using idx_posts_general_feed` inside `page_posts` (`0.098 ms`, overall `29.495 ms`, `shared hit=127`).
+- **Following feed (`LIMIT 21`):** `student_follows` Hash/Index join probing `idx_posts_author_feed` per followed author + `top-N heapsort` (`0.932 ms`, `shared hit=591`).
+- **Author feed (`LIMIT 21`):** `Bitmap Index Scan on idx_posts_author_feed` (`0.428 ms`, `shared hit=101`).
+- **Subject feed (`LIMIT 21`):** `Index Scan using idx_posts_subject_feed` (`0.26 ms`, `shared hit=93`).
+- **Following + Keyword Search (`ESCAPE E'\\'`, `LIMIT 21`):** `idx_posts_author_feed` + `ILIKE` filter (`1.106 ms`, `shared hit=588`).
+- **Viewer-scoped Profile `postsCount`:** `Bitmap Index Scan on idx_posts_author_feed` (`0.084 ms`, `shared hit=36`).
+
+No additional migrations or indexes are justified at current LMS scale.

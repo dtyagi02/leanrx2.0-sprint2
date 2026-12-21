@@ -36,7 +36,23 @@ const PROFILE_SELECT = `
       WHERE sf.follower_id = $1::uuid
         AND sf.following_id = u.id
     )
-  END AS "isFollowing"
+  END AS "isFollowing",
+  (
+    SELECT COUNT(*)::int
+    FROM discussion_posts dp
+    WHERE dp.author_id = u.id
+      AND dp.deleted_at IS NULL
+      AND (
+        dp.scope = 'GENERAL'::discussion_scope
+        OR EXISTS (
+          SELECT 1
+          FROM enrollments e
+          WHERE e.student_id = $1::uuid
+            AND e.subject_id = dp.subject_id
+            AND e.status IN ('ENROLLED', 'IN_PROGRESS', 'COMPLETED')
+        )
+      )
+  ) AS "postsCount"
 `;
 
 async function findActiveStudentProfile(whereClause, viewerPgId, filterValue, { executor } = {}) {
@@ -54,13 +70,7 @@ async function findActiveStudentProfile(whereClause, viewerPgId, filterValue, { 
     [viewerPgId, filterValue, ROLES.STUDENT]
   );
 
-  if (!result.rows[0]) {
-    return null;
-  }
-  return {
-    ...result.rows[0],
-    postsCount: 0,
-  };
+  return result.rows[0] ?? null;
 }
 
 export async function findActiveStudentProfileByPgId(targetPgId, viewerPgId, options = {}) {
@@ -129,8 +139,8 @@ export async function searchActiveStudentProfiles(
         AND u.blocked = FALSE
         AND (
           $3::text IS NULL
-          OR u.username ILIKE $3 ESCAPE '\\'
-          OR u.name ILIKE $3 ESCAPE '\\'
+          OR u.username ILIKE $3 ESCAPE E'\\\\'
+          OR u.name ILIKE $3 ESCAPE E'\\\\'
         )
         AND (
           $4::text IS NULL

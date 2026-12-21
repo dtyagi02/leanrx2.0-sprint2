@@ -28,11 +28,13 @@ export const createPost = asyncHandler(async (req, res) => {
 });
 
 export const getPosts = asyncHandler(async (req, res) => {
-  const { feed, subjectId, limit, cursor } = req.validatedQuery;
+  const { feed, subjectId, authorId, q, limit, cursor } = req.validatedQuery;
   const result = await listDiscussionPosts({
     viewerPgId: req.user.pgId,
     feed,
     subjectId,
+    authorId,
+    q,
     limit,
     cursor,
   });

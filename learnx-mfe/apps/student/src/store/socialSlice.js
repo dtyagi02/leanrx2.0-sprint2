@@ -1,8 +1,22 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import { socialService } from '@shared/services/socialService.js';
 
-export function feedKeyFor({ feed = 'general', subjectId = null } = {}) {
-  return feed === 'subject' && subjectId ? `subject:${subjectId}` : 'general';
+export function feedKeyFor({
+  feed = 'general',
+  subjectId = null,
+  authorId = null,
+  q = '',
+} = {}) {
+  const normalizedQ = String(q ?? '').trim().toLowerCase();
+  const qSuffix = normalizedQ ? `:q=${encodeURIComponent(normalizedQ)}` : '';
+  if (feed === 'subject' && subjectId) return `subject:${subjectId}${qSuffix}`;
+  if (feed === 'author' && authorId) return `author:${authorId}${qSuffix}`;
+  if (feed === 'following') return `following${qSuffix}`;
+  return `general${qSuffix}`;
+}
+
+export function profileKeyFor(studentId = null) {
+  return studentId || 'me';
 }
 
 function serializeError(err, fallback = 'Request failed') {
@@ -14,19 +28,45 @@ function serializeError(err, fallback = 'Request failed') {
 
 export const fetchPostsFeedThunk = createAsyncThunk(
   'social/fetchFeed',
-  async ({ feed = 'general', subjectId, limit = 20, cursor = null, append = false }, { rejectWithValue }) => {
+  async (
+    { feed = 'general', subjectId, authorId, q = '', limit = 20, cursor = null, append = false },
+    { rejectWithValue }
+  ) => {
     try {
-      const page = await socialService.listPosts({ feed, subjectId, limit, cursor });
+      const trimmedQ = String(q ?? '').trim();
+      const requestParams = { feed, subjectId, limit, cursor };
+      if (authorId) requestParams.authorId = authorId;
+      if (trimmedQ) requestParams.q = trimmedQ;
+
+      const page = await socialService.listPosts(requestParams);
       return {
-        key: feedKeyFor({ feed, subjectId }),
+        key: feedKeyFor({ feed, subjectId, authorId, q: trimmedQ }),
         append,
         ...page,
       };
     } catch (err) {
       return rejectWithValue({
-        key: feedKeyFor({ feed, subjectId }),
+        key: feedKeyFor({ feed, subjectId, authorId, q }),
         append,
         error: serializeError(err, 'Unable to load discussions'),
+      });
+    }
+  }
+);
+
+export const fetchStudentProfileThunk = createAsyncThunk(
+  'social/fetchProfile',
+  async (studentId = null, { rejectWithValue }) => {
+    const key = profileKeyFor(studentId);
+    try {
+      const profile = studentId
+        ? await socialService.getProfile(studentId)
+        : await socialService.getMyProfile();
+      return { key, profile };
+    } catch (err) {
+      return rejectWithValue({
+        key,
+        error: serializeError(err, 'Unable to load student profile'),
       });
     }
   }
@@ -164,6 +204,7 @@ export const togglePostLikeThunk = createAsyncThunk(
 
 const initialState = {
   feedsByKey: {},
+  profilesByKey: {},
   commentsByPostId: {},
   commentSnapshots: {},
   likePendingByPostId: {},
@@ -172,6 +213,43 @@ const initialState = {
   activePostLoading: false,
   activePostError: null,
 };
+
+function findCachedPostMeta(state, postId) {
+  if (state.activePost?.id === postId) {
+    return {
+      authorId: state.activePost.author?.id ?? null,
+      isAuthor: Boolean(state.activePost.isAuthor),
+    };
+  }
+  for (const entry of Object.values(state.feedsByKey)) {
+    const match = entry?.items?.find((item) => item.id === postId);
+    if (match) {
+      return {
+        authorId: match.author?.id ?? null,
+        isAuthor: Boolean(match.isAuthor),
+      };
+    }
+  }
+  return null;
+}
+
+function adjustCachedProfilePostsCount(state, { authorId = null, isAuthor = false, delta = 0 }) {
+  if (!delta) return;
+  let updatedAny = false;
+  Object.entries(state.profilesByKey).forEach(([key, entry]) => {
+    if (!entry?.data) return;
+    const matchesTargetAuthor = authorId && entry.data.id === authorId;
+    const matchesOwnMe = key === 'me' && isAuthor;
+    if (matchesTargetAuthor || matchesOwnMe) {
+      entry.data = {
+        ...entry.data,
+        postsCount: Math.max(0, Number(entry.data.postsCount ?? 0) + delta),
+      };
+      updatedAny = true;
+    }
+  });
+  return updatedAny;
+}
 
 function syncUpdatedPostInFeeds(feedsByKey, updatedPost) {
   Object.values(feedsByKey).forEach((entry) => {
@@ -285,6 +363,56 @@ const socialSlice = createSlice({
   initialState,
   reducers: {
     resetSocialData: () => initialState,
+    invalidateFollowingFeeds: (state) => {
+      Object.entries(state.feedsByKey).forEach(([key, entry]) => {
+        if (key === 'following' || key.startsWith('following:')) {
+          entry.needsRefresh = true;
+        }
+      });
+    },
+    setCachedProfile: (state, action) => {
+      const { key, profile } = action.payload || {};
+      if (!profile) return;
+      const targetKey = key || (profile.isOwnProfile ? 'me' : profile.id);
+      if (targetKey) {
+        state.profilesByKey[targetKey] = {
+          data: profile,
+          loading: false,
+          error: null,
+          needsRefresh: false,
+        };
+      }
+      if (profile.isOwnProfile && profile.id && state.profilesByKey[profile.id]) {
+        state.profilesByKey[profile.id].data = {
+          ...state.profilesByKey[profile.id].data,
+          ...profile,
+        };
+      }
+      if (targetKey !== 'me' && profile.isOwnProfile && state.profilesByKey.me) {
+        state.profilesByKey.me.data = {
+          ...state.profilesByKey.me.data,
+          ...profile,
+        };
+      }
+    },
+    adjustOwnProfileFollowingCount: (state, action) => {
+      const delta = Number(action.payload ?? 0);
+      if (!delta) return;
+      const meEntry = state.profilesByKey.me;
+      if (meEntry?.data) {
+        meEntry.data = {
+          ...meEntry.data,
+          followingCount: Math.max(0, Number(meEntry.data.followingCount ?? 0) + delta),
+        };
+        const ownIdEntry = meEntry.data.id ? state.profilesByKey[meEntry.data.id] : null;
+        if (ownIdEntry?.data) {
+          ownIdEntry.data = {
+            ...ownIdEntry.data,
+            followingCount: meEntry.data.followingCount,
+          };
+        }
+      }
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -297,12 +425,16 @@ const socialSlice = createSlice({
           loading: false,
           loadingMore: false,
           error: null,
+          appendError: null,
+          needsRefresh: false,
         };
+        const isAppend = Boolean(action.meta.arg?.append);
         state.feedsByKey[key] = {
           ...current,
-          loading: !action.meta.arg?.append,
-          loadingMore: Boolean(action.meta.arg?.append),
-          error: null,
+          loading: !isAppend,
+          loadingMore: isAppend,
+          error: isAppend ? current.error : null,
+          appendError: null,
         };
       })
       .addCase(fetchPostsFeedThunk.fulfilled, (state, action) => {
@@ -320,32 +452,87 @@ const socialSlice = createSlice({
           loading: false,
           loadingMore: false,
           error: null,
+          appendError: null,
+          needsRefresh: false,
         };
       })
       .addCase(fetchPostsFeedThunk.rejected, (state, action) => {
         const key = action.payload?.key || feedKeyFor(action.meta.arg);
+        const isAppend = Boolean(action.payload?.append ?? action.meta.arg?.append);
         const current = state.feedsByKey[key] || {
           items: [],
           nextCursor: null,
           hasNextPage: false,
         };
+        const err = action.payload?.error || { message: 'Unable to load discussions', status: null };
         state.feedsByKey[key] = {
           ...current,
           loading: false,
           loadingMore: false,
-          error: action.payload?.error || { message: 'Unable to load discussions', status: null },
+          error: isAppend ? current.error ?? null : err,
+          appendError: isAppend ? err : null,
+        };
+      })
+      .addCase(fetchStudentProfileThunk.pending, (state, action) => {
+        const key = profileKeyFor(action.meta.arg);
+        const current = state.profilesByKey[key] || {
+          data: null,
+          loading: false,
+          error: null,
+          needsRefresh: false,
+        };
+        state.profilesByKey[key] = {
+          ...current,
+          loading: true,
+          error: null,
+        };
+      })
+      .addCase(fetchStudentProfileThunk.fulfilled, (state, action) => {
+        const { key, profile } = action.payload;
+        state.profilesByKey[key] = {
+          data: profile,
+          loading: false,
+          error: null,
+          needsRefresh: false,
+        };
+      })
+      .addCase(fetchStudentProfileThunk.rejected, (state, action) => {
+        const key = action.payload?.key || profileKeyFor(action.meta.arg);
+        state.profilesByKey[key] = {
+          data: null,
+          loading: false,
+          error: action.payload?.error || { message: 'Unable to load student profile', status: null },
+          needsRefresh: false,
         };
       })
       .addCase(createPostThunk.fulfilled, (state, action) => {
         const created = action.payload;
-        const key = feedKeyFor({
+        const primaryKey = feedKeyFor({
           feed: created.scope === 'SUBJECT' ? 'subject' : 'general',
           subjectId: created.subjectId,
         });
-        const current = state.feedsByKey[key];
-        if (current) {
-          current.items = [created, ...current.items.filter((item) => item.id !== created.id)];
+        const primaryFeed = state.feedsByKey[primaryKey];
+        if (primaryFeed) {
+          primaryFeed.items = [created, ...primaryFeed.items.filter((item) => item.id !== created.id)];
         }
+        if (created.author?.id) {
+          const authorKey = feedKeyFor({ feed: 'author', authorId: created.author.id });
+          const authorFeed = state.feedsByKey[authorKey];
+          if (authorFeed) {
+            authorFeed.items = [created, ...authorFeed.items.filter((item) => item.id !== created.id)];
+          }
+        }
+        // Mark filtered search caches stale instead of prepending unfiltered items.
+        Object.entries(state.feedsByKey).forEach(([cacheKey, entry]) => {
+          if (cacheKey.includes(':q=') && entry) {
+            entry.needsRefresh = true;
+          }
+        });
+        adjustCachedProfilePostsCount(state, {
+          authorId: created.author?.id ?? null,
+          isAuthor: Boolean(created.isAuthor),
+          delta: 1,
+        });
       })
       .addCase(fetchPostByIdThunk.pending, (state) => {
         state.activePostLoading = true;
@@ -370,10 +557,22 @@ const socialSlice = createSlice({
       })
       .addCase(deletePostThunk.fulfilled, (state, action) => {
         const deletedId = action.payload?.id || action.meta.arg;
+        const meta = findCachedPostMeta(state, deletedId);
         removePostFromFeeds(state.feedsByKey, deletedId);
         delete state.commentsByPostId[deletedId];
         if (state.activePost?.id === deletedId) {
           state.activePost = null;
+        }
+        if (meta) {
+          adjustCachedProfilePostsCount(state, {
+            authorId: meta.authorId,
+            isAuthor: meta.isAuthor,
+            delta: -1,
+          });
+        } else {
+          Object.values(state.profilesByKey).forEach((entry) => {
+            if (entry) entry.needsRefresh = true;
+          });
         }
       })
       .addCase(fetchCommentsThunk.pending, (state, action) => {
@@ -562,5 +761,10 @@ const socialSlice = createSlice({
   },
 });
 
-export const { resetSocialData } = socialSlice.actions;
+export const {
+  resetSocialData,
+  invalidateFollowingFeeds,
+  setCachedProfile,
+  adjustOwnProfileFollowingCount,
+} = socialSlice.actions;
 export default socialSlice.reducer;

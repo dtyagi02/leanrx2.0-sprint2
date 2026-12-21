@@ -1,5 +1,10 @@
-import { resolvePgExecutor, translatePgConstraintError } from '../../utils/pgRepositoryUtils.js';
+import {
+  escapeSqlLikePattern,
+  resolvePgExecutor,
+  translatePgConstraintError,
+} from '../../utils/pgRepositoryUtils.js';
 import { assertUuid } from '../../utils/uuid.js';
+import { ROLES } from '../identity/identity.constants.js';
 import {
   DISCUSSION_SCOPES,
   ELIGIBLE_DISCUSSION_ENROLLMENT_STATUSES,
@@ -139,22 +144,65 @@ export async function findPostWithSubjectById(
 }
 
 export async function listPostsByFeed(
-  { scope, subjectPgId = null, viewerPgId = null, limit = 20, cursor = null },
+  {
+    feed = null,
+    scope,
+    subjectPgId = null,
+    authorPgId = null,
+    viewerPgId = null,
+    q = '',
+    limit = 20,
+    cursor = null,
+  },
   { executor } = {}
 ) {
-  if (scope === DISCUSSION_SCOPES.SUBJECT) {
-    assertUuid(subjectPgId, 'subjectPgId');
-  }
-  if (viewerPgId !== null && viewerPgId !== undefined) {
-    assertUuid(viewerPgId, 'viewerPgId');
-  }
+  const resolvedFeed =
+    feed || (scope === DISCUSSION_SCOPES.SUBJECT ? 'subject' : 'general');
+  assertUuid(viewerPgId, 'viewerPgId');
   const db = resolvePgExecutor(executor);
-  const params = [viewerPgId ?? null, scope];
-  const conditions = ['p.scope = $2::discussion_scope', 'p.deleted_at IS NULL'];
+  const params = [viewerPgId, ELIGIBLE_DISCUSSION_ENROLLMENT_STATUSES];
+  const conditions = ['p.deleted_at IS NULL'];
 
-  if (scope === DISCUSSION_SCOPES.SUBJECT) {
+  if (resolvedFeed === 'general') {
+    conditions.push("p.scope = 'GENERAL'::discussion_scope");
+    conditions.push(`(p.author_id IS NULL OR (a.role = '${ROLES.STUDENT}' AND a.blocked = FALSE))`);
+  } else if (resolvedFeed === 'subject') {
+    assertUuid(subjectPgId, 'subjectPgId');
     params.push(subjectPgId);
+    conditions.push("p.scope = 'SUBJECT'::discussion_scope");
     conditions.push(`p.subject_id = $${params.length}::uuid`);
+    conditions.push(`(p.author_id IS NULL OR (a.role = '${ROLES.STUDENT}' AND a.blocked = FALSE))`);
+  } else if (resolvedFeed === 'following') {
+    conditions.push('p.author_id IS NOT NULL');
+    conditions.push(`a.role = '${ROLES.STUDENT}'`);
+    conditions.push('a.blocked = FALSE');
+    conditions.push(
+      'EXISTS (SELECT 1 FROM student_follows sf WHERE sf.follower_id = $1::uuid AND sf.following_id = p.author_id)'
+    );
+    conditions.push(
+      "(p.scope = 'GENERAL'::discussion_scope OR EXISTS (SELECT 1 FROM viewer_enrollments ve WHERE ve.subject_id = p.subject_id))"
+    );
+  } else if (resolvedFeed === 'author') {
+    assertUuid(authorPgId, 'authorPgId');
+    params.push(authorPgId);
+    conditions.push('p.author_id IS NOT NULL');
+    conditions.push(`p.author_id = $${params.length}::uuid`);
+    conditions.push(`a.role = '${ROLES.STUDENT}'`);
+    conditions.push('a.blocked = FALSE');
+    conditions.push(
+      "(p.scope = 'GENERAL'::discussion_scope OR EXISTS (SELECT 1 FROM viewer_enrollments ve WHERE ve.subject_id = p.subject_id))"
+    );
+  } else {
+    throw new Error(`Unsupported feed mode: ${resolvedFeed}`);
+  }
+
+  const trimmedQ = String(q ?? '').trim();
+  if (trimmedQ) {
+    params.push(`%${escapeSqlLikePattern(trimmedQ)}%`);
+    const qParam = params.length;
+    conditions.push(
+      `(p.title ILIKE $${qParam} ESCAPE E'\\\\' OR p.body ILIKE $${qParam} ESCAPE E'\\\\')`
+    );
   }
 
   if (cursor) {
@@ -169,11 +217,26 @@ export async function listPostsByFeed(
 
   const result = await db.query(
     `
+      WITH viewer_enrollments AS (
+        SELECT subject_id
+        FROM enrollments
+        WHERE student_id = $1::uuid
+          AND status = ANY($2::enrollment_status[])
+      ),
+      page_posts AS (
+        SELECT p.id
+        FROM discussion_posts p
+        LEFT JOIN users a ON a.id = p.author_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY p.created_at DESC, p.id DESC
+        LIMIT $${limitParam}
+      )
       SELECT ${POST_SELECT}
-      ${POST_FROM}
-      WHERE ${conditions.join(' AND ')}
+      FROM page_posts pp
+      INNER JOIN discussion_posts p ON p.id = pp.id
+      LEFT JOIN users a ON a.id = p.author_id
+      LEFT JOIN subjects s ON s.id = p.subject_id
       ORDER BY p.created_at DESC, p.id DESC
-      LIMIT $${limitParam}
     `,
     params
   );

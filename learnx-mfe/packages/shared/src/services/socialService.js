@@ -83,8 +83,8 @@ export const socialService = {
     return apiClient.toFrontend(post, ['subjectId']);
   },
 
-  async listPosts({ feed = 'general', subjectId, limit, cursor } = {}) {
-    const qs = buildQueryString({ feed, subjectId, limit, cursor });
+  async listPosts({ feed = 'general', subjectId, authorId, q, limit, cursor } = {}) {
+    const qs = buildQueryString({ feed, subjectId, authorId, q, limit, cursor });
     const data = await apiClient.request(`/social/posts${qs}`);
     return {
       items: Array.isArray(data?.items)

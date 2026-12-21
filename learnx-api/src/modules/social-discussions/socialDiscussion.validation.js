@@ -71,8 +71,15 @@ export const updatePostSchema = z
 
 export const listPostsQuerySchema = z
   .object({
-    feed: z.enum(['general', 'subject']).default('general'),
+    feed: z.enum(['general', 'following', 'subject', 'author']).default('general'),
     subjectId: z.string().trim().optional(),
+    authorId: z.string().trim().optional(),
+    q: z
+      .string()
+      .trim()
+      .max(100, 'Search query must be at most 100 characters')
+      .optional()
+      .transform((val) => (val ? val : undefined)),
     limit: z.coerce.number().int().min(1).max(50).default(20),
     cursor: z.string().trim().optional(),
   })
@@ -96,6 +103,28 @@ export const listPostsQuerySchema = z
         code: z.ZodIssueCode.custom,
         path: ['subjectId'],
         message: 'subjectId is only supported when feed is subject',
+      });
+    }
+
+    if (data.feed === 'author') {
+      if (!data.authorId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['authorId'],
+          message: 'authorId is required when feed is author',
+        });
+      } else if (!isValidObjectId(data.authorId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['authorId'],
+          message: 'Invalid authorId format',
+        });
+      }
+    } else if (data.authorId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['authorId'],
+        message: 'authorId is only supported when feed is author',
       });
     }
   });

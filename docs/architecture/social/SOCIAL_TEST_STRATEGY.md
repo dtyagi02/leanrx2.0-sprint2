@@ -38,9 +38,10 @@ Every subsequent social implementation phase (Phases 2–8) must satisfy backend
    - Unenrolled `B` & `C` rejected with `403` (no like counts/status leaked); archived subject writes return `409`.
 
 5. **`social.phase6-feeds.test.js`:**
-   - `general`, `following`, `subject`, and `author` feeds return deterministic `(created_at DESC, id DESC)` keyset pages with `{ createdAt, id }` cursor, confirming zero duplicates/skips when new posts arrive between page 1 and page 2.
-   - Verify `following` feed, `?q=` search, `author` feed, and profile `postsCount` exclude `Subject X` posts when viewed by unenrolled `Student B` or `Student C` (zero leakage in items, counts, or cursors).
-   - Malformed cursor returns `400`.
+   - `general`, `following`, `subject`, and `author` feeds return deterministic `(created_at DESC, id DESC)` keyset pages with `{ createdAt, id }` cursor, verifying zero duplicate rows for unchanged records during traversal, soft-deletes not breaking cursor traversal, and a **late-committing transaction with an older `created_at`** appearing cleanly on subsequent pages if below the cursor without duplicating Page 1 rows.
+   - Preserve orphaned posts (`author_id IS NULL`, `author: null`) on `general` and eligible `subject` feeds while excluding them and blocked/non-student authors from `following` and `author` feeds.
+   - Verify `following` feed, `?q=` search (using `ESCAPE E'\\'` for literal `%`, `_`, and `\`), `author` feed, and profile `postsCount` exclude inaccessible `SUBJECT X` posts when viewed by unenrolled `Student B` or `Student C` (zero leakage in `items`, `postsCount`, `nextCursor`, or `hasNextPage`).
+   - Query count / zero N+1 verification (`1` query for `general`/`following`, `2` queries for `subject`/`author`) and malformed cursor `400` / inactive or invalid `authorId` (`400`/`404`).
 
 6. **`social.phase7-moderation-security.test.js`:**
    - Student reports post & comment (`201`, allowed even on archived subjects); duplicate open report (`409`); unenrolled reporting `Subject X` (`403`).
@@ -74,7 +75,7 @@ Every subsequent social implementation phase (Phases 2–8) must satisfy backend
 ## 2. Frontend Unit & Component Tests (`learnx-mfe`, Vitest + RTL)
 
 - `socialService.test.js` & `moderationService.test.js`
-- `PostLikes.test.jsx` (optimistic like/unlike, rollback, duplicate click guard, cross-view sync, archived read-only) & `socialSlice.test.js` (when standalone slice tests are added)
+- `PostLikes.test.jsx` (optimistic like/unlike, rollback, duplicate click guard, cross-view sync, archived read-only) & `PostFeeds.test.jsx` / `socialSlice.test.js` (feed keys, following tab, debounced search, `FeedPagination`, profile `postsCount` sync after create/delete/cross-route delete, `resetSocialData` session isolation)
 - `StudentProfilePage.test.jsx`, `CommunityFeedPage.test.jsx`, `SubjectDiscussionsPage.test.jsx` (including archived read-only notice & `403` gate), `PostDetailPage.test.jsx` (1-level reply enforcement & deleted parent tombstone), `ModerationQueuePage.test.jsx` + `SubjectsPage` archival fallback test.
 
 ---

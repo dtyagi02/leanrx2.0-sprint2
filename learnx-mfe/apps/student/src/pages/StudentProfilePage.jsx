@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Link, useParams } from 'react-router-dom';
 import { ApiErrorState } from '@shared/components/ApiErrorState.jsx';
 import { Card } from '@shared/components/Card.jsx';
@@ -6,16 +7,42 @@ import { EmptyState } from '@shared/components/EmptyState.jsx';
 import { PageSection } from '@shared/components/PageHeader.jsx';
 import { Skeleton } from '@shared/components/Skeleton.jsx';
 import { socialService } from '@shared/services/socialService.js';
+import { FeedPagination } from '../components/social/FeedPagination.jsx';
 import { FollowButton } from '../components/social/FollowButton.jsx';
+import { PostCard } from '../components/social/PostCard.jsx';
 import { StudentProfileHeader } from '../components/social/StudentProfileHeader.jsx';
+import {
+  adjustOwnProfileFollowingCount,
+  deletePostThunk,
+  feedKeyFor,
+  fetchPostsFeedThunk,
+  fetchStudentProfileThunk,
+  invalidateFollowingFeeds,
+  profileKeyFor,
+  setCachedProfile,
+  togglePostLikeThunk,
+  updatePostThunk,
+} from '../store/socialSlice.js';
 
 export function StudentProfilePage() {
   const { studentId } = useParams();
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [followError, setFollowError] = useState('');
+  const dispatch = useDispatch();
 
+  const currentProfileKey = profileKeyFor(studentId || null);
+  const profileEntry = useSelector((state) => state.social?.profilesByKey?.[currentProfileKey]);
+  const profile = profileEntry?.data ?? null;
+  const loading = profileEntry ? Boolean(profileEntry.loading) : true;
+  const error = profileEntry?.error ?? null;
+
+  const authorFeedKey = profile?.id
+    ? feedKeyFor({ feed: 'author', authorId: profile.id })
+    : null;
+  const authorFeedState = useSelector((state) =>
+    authorFeedKey ? state.social?.feedsByKey?.[authorFeedKey] : null
+  );
+  const likePendingByPostId = useSelector((state) => state.social?.likePendingByPostId || {});
+
+  const [followError, setFollowError] = useState('');
   const [queryInput, setQueryInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -25,22 +52,21 @@ export function StudentProfilePage() {
   const [searchLoadingMore, setSearchLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState('');
 
-  const loadProfile = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadProfile = useCallback(() => {
     setFollowError('');
-    try {
-      const data = studentId
-        ? await socialService.getProfile(studentId)
-        : await socialService.getMyProfile();
-      setProfile(data);
-    } catch (err) {
-      setError(err);
-      setProfile(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [studentId]);
+    dispatch(fetchStudentProfileThunk(studentId || null));
+  }, [dispatch, studentId]);
+
+  const loadAuthorPosts = useCallback(() => {
+    if (!profile?.id) return;
+    dispatch(
+      fetchPostsFeedThunk({
+        feed: 'author',
+        authorId: profile.id,
+        limit: 20,
+      })
+    );
+  }, [dispatch, profile?.id]);
 
   const runSearch = useCallback(async ({ q, cursor = null, append = false }) => {
     if (append) {
@@ -68,6 +94,12 @@ export function StudentProfilePage() {
   }, [loadProfile]);
 
   useEffect(() => {
+    if (profile?.id && (!authorFeedState || authorFeedState.needsRefresh)) {
+      loadAuthorPosts();
+    }
+  }, [profile?.id, authorFeedState, loadAuthorPosts]);
+
+  useEffect(() => {
     if (!studentId) {
       runSearch({ q: '', cursor: null, append: false });
     }
@@ -76,28 +108,39 @@ export function StudentProfilePage() {
   async function handleProfileFollowToggle({ studentId: targetId, nextFollowing }) {
     if (!profile) return;
     const snapshot = profile;
+    const viewerDelta = Boolean(profile.isFollowing) === Boolean(nextFollowing) ? 0 : nextFollowing ? 1 : -1;
     setFollowError('');
-    setProfile({
-      ...profile,
-      isFollowing: nextFollowing,
-      followersCount: Math.max(0, (profile.followersCount ?? 0) + (nextFollowing ? 1 : -1)),
-    });
+    dispatch(
+      setCachedProfile({
+        key: currentProfileKey,
+        profile: {
+          ...profile,
+          isFollowing: nextFollowing,
+          followersCount: Math.max(0, (profile.followersCount ?? 0) + (nextFollowing ? 1 : -1)),
+        },
+      })
+    );
     try {
       const res = nextFollowing
         ? await socialService.followStudent(targetId)
         : await socialService.unfollowStudent(targetId);
-      setProfile((current) =>
-        current
-          ? {
-              ...current,
-              isFollowing: res.following,
-              followersCount: res.followersCount,
-              followingCount: res.followingCount,
-            }
-          : current
+      dispatch(
+        setCachedProfile({
+          key: currentProfileKey,
+          profile: {
+            ...snapshot,
+            isFollowing: res.following,
+            followersCount: res.followersCount,
+            followingCount: res.followingCount,
+          },
+        })
       );
+      if (viewerDelta !== 0) {
+        dispatch(adjustOwnProfileFollowingCount(viewerDelta));
+      }
+      dispatch(invalidateFollowingFeeds());
     } catch (err) {
-      setProfile(snapshot);
+      dispatch(setCachedProfile({ key: currentProfileKey, profile: snapshot }));
       setFollowError(err.message || 'Unable to update follow status');
     }
   }
@@ -120,15 +163,8 @@ export function StudentProfilePage() {
           : item
       )
     );
-    if (profile?.isOwnProfile && viewerDelta !== 0) {
-      setProfile((curr) =>
-        curr && curr.isOwnProfile
-          ? {
-              ...curr,
-              followingCount: Math.max(0, (curr.followingCount ?? 0) + viewerDelta),
-            }
-          : curr
-      );
+    if (viewerDelta !== 0) {
+      dispatch(adjustOwnProfileFollowingCount(viewerDelta));
     }
 
     try {
@@ -149,27 +185,14 @@ export function StudentProfilePage() {
       );
       // Reconcile only the authenticated viewer's followingCount delta without ever
       // overwriting it with res.followingCount (which belongs to the target student).
-      if (profile?.isOwnProfile && res.following !== nextFollowing && viewerDelta !== 0) {
-        setProfile((curr) =>
-          curr && curr.isOwnProfile
-            ? {
-                ...curr,
-                followingCount: Math.max(0, (curr.followingCount ?? 0) - viewerDelta),
-              }
-            : curr
-        );
+      if (res.following !== nextFollowing && viewerDelta !== 0) {
+        dispatch(adjustOwnProfileFollowingCount(-viewerDelta));
       }
+      dispatch(invalidateFollowingFeeds());
     } catch (err) {
       setSearchResults(previousItems);
-      if (profile?.isOwnProfile && viewerDelta !== 0) {
-        setProfile((curr) =>
-          curr && curr.isOwnProfile
-            ? {
-                ...curr,
-                followingCount: Math.max(0, (curr.followingCount ?? 0) - viewerDelta),
-              }
-            : curr
-        );
+      if (viewerDelta !== 0) {
+        dispatch(adjustOwnProfileFollowingCount(-viewerDelta));
       }
       setSearchError(err.message || 'Unable to update follow status');
     }
@@ -180,7 +203,21 @@ export function StudentProfilePage() {
     runSearch({ q: queryInput.trim(), cursor: null, append: false });
   }
 
-  if (loading) {
+  async function handleEditPost(postId, { title, body }) {
+    await dispatch(updatePostThunk({ postId, title, body })).unwrap();
+  }
+
+  async function handleDeletePost(postId) {
+    await dispatch(deletePostThunk(postId)).unwrap();
+  }
+
+  async function handleToggleLike(post) {
+    await dispatch(
+      togglePostLikeThunk({ postId: post.id, nextLiked: !post.likedByMe })
+    ).unwrap();
+  }
+
+  if (loading && !profile) {
     return (
       <PageSection eyebrow="Social profile" title="Student Profile">
         <Skeleton count={3} height={80} />
@@ -212,6 +249,14 @@ export function StudentProfilePage() {
     return null;
   }
 
+  const authorItems = authorFeedState?.items || [];
+  const authorLoading = authorFeedState ? Boolean(authorFeedState.loading) : true;
+  const authorLoadingMore = Boolean(authorFeedState?.loadingMore);
+  const authorError = authorFeedState?.error || null;
+  const authorAppendError = authorFeedState?.appendError || null;
+  const authorHasNextPage = Boolean(authorFeedState?.hasNextPage);
+  const authorNextCursor = authorFeedState?.nextCursor ?? null;
+
   return (
     <PageSection
       eyebrow={profile.isOwnProfile ? 'Your profile' : 'Student profile'}
@@ -227,10 +272,57 @@ export function StudentProfilePage() {
       <div className="stack">
         <StudentProfileHeader
           profile={profile}
-          onProfileUpdated={setProfile}
+          onProfileUpdated={(updated) =>
+            dispatch(setCachedProfile({ key: currentProfileKey, profile: updated }))
+          }
           onFollowToggle={handleProfileFollowToggle}
           followError={followError}
         />
+
+        <section aria-label="Profile posts" className="stack">
+          <h2 style={{ margin: 0 }}>{profile.isOwnProfile ? 'Your Posts' : 'Posts'}</h2>
+          {authorLoading && authorItems.length === 0 ? (
+            <Skeleton count={2} height={100} />
+          ) : authorError ? (
+            <ApiErrorState onRetry={loadAuthorPosts} />
+          ) : authorItems.length === 0 ? (
+            <EmptyState title="No posts yet">
+              {profile.isOwnProfile
+                ? 'Posts you publish in Community and your enrolled courses will appear here.'
+                : 'No visible posts from this student yet.'}
+            </EmptyState>
+          ) : (
+            <div className="stack">
+              {authorItems.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  onEdit={handleEditPost}
+                  onDelete={handleDeletePost}
+                  onToggleLike={handleToggleLike}
+                  likePending={Boolean(likePendingByPostId[post.id])}
+                />
+              ))}
+
+              <FeedPagination
+                hasNextPage={authorHasNextPage}
+                loadingMore={authorLoadingMore}
+                error={authorAppendError}
+                onLoadMore={() =>
+                  dispatch(
+                    fetchPostsFeedThunk({
+                      feed: 'author',
+                      authorId: profile.id,
+                      limit: 20,
+                      cursor: authorNextCursor,
+                      append: true,
+                    })
+                  )
+                }
+              />
+            </div>
+          )}
+        </section>
 
         {profile.isOwnProfile && (
           <Card className="stack">
@@ -300,20 +392,13 @@ export function StudentProfilePage() {
               </div>
             )}
 
-            {searchHasNextPage && (
-              <div>
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={searchLoadingMore}
-                  onClick={() =>
-                    runSearch({ q: activeQuery, cursor: searchCursor, append: true })
-                  }
-                >
-                  {searchLoadingMore ? 'Loading...' : 'Load more'}
-                </button>
-              </div>
-            )}
+            <FeedPagination
+              hasNextPage={searchHasNextPage}
+              loadingMore={searchLoadingMore}
+              onLoadMore={() =>
+                runSearch({ q: activeQuery, cursor: searchCursor, append: true })
+              }
+            />
           </Card>
         )}
       </div>

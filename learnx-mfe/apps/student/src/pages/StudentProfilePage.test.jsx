@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createStudentStore } from '../store/store.js';
 import { StudentProfilePage } from './StudentProfilePage.jsx';
 import { FollowConnectionsPage } from './FollowConnectionsPage.jsx';
 
@@ -15,8 +17,23 @@ vi.mock('@shared/services/socialService.js', () => ({
     unfollowStudent: vi.fn(),
     getFollowers: vi.fn(),
     getFollowing: vi.fn(),
+    listPosts: vi.fn(),
+    createPost: vi.fn(),
+    updatePost: vi.fn(),
+    deletePost: vi.fn(),
+    likePost: vi.fn(),
+    unlikePost: vi.fn(),
   },
 }));
+
+function renderWithStore(ui, initialEntry) {
+  const store = createStudentStore();
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[initialEntry]}>{ui}</MemoryRouter>
+    </Provider>
+  );
+}
 
 import { socialService } from '@shared/services/socialService.js';
 
@@ -55,6 +72,11 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     socialService.getMyProfile.mockResolvedValue(ownProfile);
+    socialService.listPosts.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasNextPage: false,
+    });
     socialService.searchProfiles.mockResolvedValue({
       items: [peerProfile],
       nextCursor: null,
@@ -70,12 +92,11 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
       bio: 'Updated bio here',
     });
 
-    render(
-      <MemoryRouter initialEntries={['/student/profile']}>
-        <Routes>
-          <Route path="/student/profile" element={<StudentProfilePage />} />
-        </Routes>
-      </MemoryRouter>
+    renderWithStore(
+      <Routes>
+        <Route path="/student/profile" element={<StudentProfilePage />} />
+      </Routes>,
+      '/student/profile'
     );
 
     expect(await screen.findByText('@alice_dev')).toBeInTheDocument();
@@ -130,12 +151,11 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
         hasNextPage: false,
       });
 
-    render(
-      <MemoryRouter initialEntries={['/student/profile']}>
-        <Routes>
-          <Route path="/student/profile" element={<StudentProfilePage />} />
-        </Routes>
-      </MemoryRouter>
+    renderWithStore(
+      <Routes>
+        <Route path="/student/profile" element={<StudentProfilePage />} />
+      </Routes>,
+      '/student/profile'
     );
 
     expect(await screen.findByText('Bob SQL')).toBeInTheDocument();
@@ -161,12 +181,11 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
         })
     );
 
-    render(
-      <MemoryRouter initialEntries={[`/student/profile/${BOB_ID}`]}>
-        <Routes>
-          <Route path="/student/profile/:studentId" element={<StudentProfilePage />} />
-        </Routes>
-      </MemoryRouter>
+    renderWithStore(
+      <Routes>
+        <Route path="/student/profile/:studentId" element={<StudentProfilePage />} />
+      </Routes>,
+      `/student/profile/${BOB_ID}`
     );
 
     const followBtn = await screen.findByRole('button', { name: 'Follow' });
@@ -198,12 +217,11 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
     const notFoundErr = Object.assign(new Error('Student not found'), { status: 404 });
     socialService.getProfile.mockRejectedValueOnce(notFoundErr);
 
-    render(
-      <MemoryRouter initialEntries={[`/student/profile/${BOB_ID}`]}>
-        <Routes>
-          <Route path="/student/profile/:studentId" element={<StudentProfilePage />} />
-        </Routes>
-      </MemoryRouter>
+    renderWithStore(
+      <Routes>
+        <Route path="/student/profile/:studentId" element={<StudentProfilePage />} />
+      </Routes>,
+      `/student/profile/${BOB_ID}`
     );
 
     expect(await screen.findByText('Student profile not found')).toBeInTheDocument();
@@ -244,15 +262,14 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
         hasNextPage: false,
       });
 
-    render(
-      <MemoryRouter initialEntries={[`/student/profile/${BOB_ID}/followers`]}>
-        <Routes>
-          <Route
-            path="/student/profile/:studentId/followers"
-            element={<FollowConnectionsPage mode="followers" />}
-          />
-        </Routes>
-      </MemoryRouter>
+    renderWithStore(
+      <Routes>
+        <Route
+          path="/student/profile/:studentId/followers"
+          element={<FollowConnectionsPage mode="followers" />}
+        />
+      </Routes>,
+      `/student/profile/${BOB_ID}/followers`
     );
 
     expect(await screen.findByText('Alice Dev')).toBeInTheDocument();
@@ -292,12 +309,11 @@ describe('StudentProfilePage & FollowConnectionsPage', () => {
       followingCount: 9,
     });
 
-    render(
-      <MemoryRouter initialEntries={['/student/profile']}>
-        <Routes>
-          <Route path="/student/profile" element={<StudentProfilePage />} />
-        </Routes>
-      </MemoryRouter>
+    renderWithStore(
+      <Routes>
+        <Route path="/student/profile" element={<StudentProfilePage />} />
+      </Routes>,
+      '/student/profile'
     );
 
     expect(await screen.findByText('Bob SQL')).toBeInTheDocument();

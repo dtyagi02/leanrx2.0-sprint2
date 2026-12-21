@@ -8,6 +8,7 @@ import { EmptyState } from '@shared/components/EmptyState.jsx';
 import { PageSection } from '@shared/components/PageHeader.jsx';
 import { Skeleton } from '@shared/components/Skeleton.jsx';
 import { subjectService } from '@shared/services/subjectService.js';
+import { FeedPagination } from '../components/social/FeedPagination.jsx';
 import { PostCard } from '../components/social/PostCard.jsx';
 import { PostComposer } from '../components/social/PostComposer.jsx';
 import {
@@ -31,6 +32,7 @@ export function SubjectDiscussionsPage() {
   const loading = feedState ? feedState.loading : true;
   const loadingMore = Boolean(feedState?.loadingMore);
   const error = feedState?.error || null;
+  const appendError = feedState?.appendError || null;
   const hasNextPage = Boolean(feedState?.hasNextPage);
   const nextCursor = feedState?.nextCursor ?? null;
 
@@ -174,28 +176,22 @@ export function SubjectDiscussionsPage() {
               />
             ))}
 
-            {hasNextPage && (
-              <div>
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={loadingMore}
-                  onClick={() =>
-                    dispatch(
-                      fetchPostsFeedThunk({
-                        feed: 'subject',
-                        subjectId,
-                        limit: 20,
-                        cursor: nextCursor,
-                        append: true,
-                      })
-                    )
-                  }
-                >
-                  {loadingMore ? 'Loading...' : 'Load more'}
-                </button>
-              </div>
-            )}
+            <FeedPagination
+              hasNextPage={hasNextPage}
+              loadingMore={loadingMore}
+              error={appendError}
+              onLoadMore={() =>
+                dispatch(
+                  fetchPostsFeedThunk({
+                    feed: 'subject',
+                    subjectId,
+                    limit: 20,
+                    cursor: nextCursor,
+                    append: true,
+                  })
+                )
+              }
+            />
           </div>
         )}
       </div>

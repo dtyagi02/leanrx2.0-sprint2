@@ -462,6 +462,88 @@ test.describe.serial('LearnX LMS Phase 6 Real-Browser E2E & Module Federation Su
     monitor.assertClean();
   });
 
+  test('Social Phase 6: Community tabs, submit-only search, Following isolation, and own/peer profile posts & postsCount', async ({ browser, page }) => {
+    const monitor = attachRuntimeMonitors(page);
+
+    // Bob creates a general post so Alice can discover, follow, and view it in Following & peer profile
+    const bobCtx = await browser.newContext();
+    const bobPage = await bobCtx.newPage();
+    const bobMonitor = attachRuntimeMonitors(bobPage);
+    await bobPage.goto('http://localhost:5000/student');
+    await bobPage.locator('input[name="username"]').fill(studentBUsername);
+    await bobPage.locator('input[name="password"]').fill(password);
+    await bobPage.getByRole('button', { name: 'Sign in' }).nth(1).click();
+    await expect(bobPage.getByText('Connected to API')).toBeVisible();
+
+    await bobPage.getByRole('link', { name: 'Community', exact: true }).click();
+    const bobPostTitle = `Bob E2E Note ${uniqueSuffix}`;
+    await bobPage.getByLabel('Title').fill(bobPostTitle);
+    await bobPage.getByLabel('Body').fill('Studying PostgreSQL indexing and CTE filters.');
+    await bobPage.getByRole('button', { name: 'Publish Post' }).click();
+    await expect(bobPage.locator('.card', { hasText: bobPostTitle }).first()).toBeVisible();
+    bobMonitor.assertClean();
+    await bobCtx.close();
+
+    // Alice logs in and inspects own profile, peer profile, and Community tabs/search
+    await page.goto('http://localhost:5000/student');
+    await page.locator('input[name="username"]').fill(studentAUsername);
+    await page.locator('input[name="password"]').fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).nth(1).click();
+    await expect(page.getByText('Connected to API')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(page).toHaveURL(/\/student\/profile$/);
+    await expect(page.getByRole('heading', { name: 'Your Posts' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Find Students' })).toBeVisible();
+    const alicePostTitle = `Phase 5 Like E2E ${uniqueSuffix}`;
+    await expect(page.locator('.card', { hasText: alicePostTitle }).first()).toBeVisible();
+
+    // Discover Bob -> open peer profile (Find Students hidden, Bob's posts visible) -> Follow Bob
+    await page.getByLabel('Search students').fill(studentBUsername);
+    await page.getByRole('button', { name: 'Search' }).click();
+    await page.getByRole('link', { name: 'Bob Unenrolled' }).first().click();
+    await expect(page).toHaveURL(/\/student\/profile\/[a-f0-9]{24}$/);
+    await expect(page.getByRole('heading', { name: 'Find Students' })).toHaveCount(0);
+    await expect(page.locator('.card', { hasText: bobPostTitle }).first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Follow' }).click();
+    await expect(page.getByRole('button', { name: 'Following' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Community: submit-only search + General / Following tab switching
+    await page.getByRole('link', { name: 'Community', exact: true }).click();
+    await expect(page).toHaveURL(/\/student\/community$/);
+    await expect(page.locator('.card', { hasText: alicePostTitle }).first()).toBeVisible();
+    await expect(page.locator('.card', { hasText: bobPostTitle }).first()).toBeVisible();
+
+    const searchInput = page.getByLabel('Search discussions');
+    await searchInput.fill('PostgreSQL indexing');
+    // Before Search is submitted, Alice's post remains visible (no live search-on-type)
+    await expect(page.locator('.card', { hasText: alicePostTitle }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Search' }).click();
+    await expect(page.locator('.card', { hasText: bobPostTitle }).first()).toBeVisible();
+    await expect(page.locator('.card', { hasText: alicePostTitle })).toHaveCount(0);
+
+    // Clear resets search
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page.locator('.card', { hasText: alicePostTitle }).first()).toBeVisible();
+
+    // Following tab shows Bob's posts cleanly
+    await page.getByRole('tab', { name: 'Following' }).click();
+    await expect(page.locator('.card', { hasText: bobPostTitle }).first()).toBeVisible();
+    await expect(page.locator('.card', { hasText: alicePostTitle })).toHaveCount(0);
+
+    // Delete Alice's own post from her profile and confirm postsCount updates cleanly
+    await page.getByRole('link', { name: 'Profile', exact: true }).click();
+    const ownPostCard = page.locator('.card', { hasText: alicePostTitle }).first();
+    await expect(ownPostCard).toBeVisible();
+    await ownPostCard.getByRole('button', { name: 'Delete' }).click();
+    await ownPostCard.getByRole('button', { name: 'Confirm Delete' }).click();
+    await expect(page.locator('.card', { hasText: alicePostTitle })).toHaveCount(0);
+    await expect(page.getByText('0 Posts')).toBeVisible();
+
+    monitor.assertClean();
+  });
+
   test('Phase 6D Error Handling: Nonexistent course displays not-found and backend unreachable displays ApiErrorState', async ({ page }) => {
     await page.goto('http://localhost:5000/subjects/65f1a2b3c4d5e6f7a8b9c0d1');
     await expect(page.getByRole('heading', { level: 1, name: 'Course not found' })).toBeVisible();

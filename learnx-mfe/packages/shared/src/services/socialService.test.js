@@ -287,4 +287,34 @@ describe('socialService', () => {
     );
     expect(unlikeRes).toEqual({ postId: postUuid, liked: false, likesCount: 3, changed: true });
   });
+
+  it('serializes feed=following, feed=author, authorId, and keyword search parameters on listPosts', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ items: [], nextCursor: null, hasNextPage: false }),
+    });
+
+    await socialService.listPosts({ feed: 'following', q: '  100% SQL  ', limit: 10 });
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining('/social/posts?feed=following&q=100%25+SQL&limit=10'),
+      expect.objectContaining({ credentials: 'include' })
+    );
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ items: [], nextCursor: null, hasNextPage: false }),
+    });
+
+    await socialService.listPosts({
+      feed: 'author',
+      authorId: STUDENT_2,
+      q: '   ',
+      limit: 20,
+    });
+    const lastUrl = global.fetch.mock.calls.at(-1)[0];
+    expect(lastUrl).toContain(`/social/posts?feed=author&authorId=${STUDENT_2}&limit=20`);
+    expect(lastUrl).not.toContain('q=');
+  });
 });
