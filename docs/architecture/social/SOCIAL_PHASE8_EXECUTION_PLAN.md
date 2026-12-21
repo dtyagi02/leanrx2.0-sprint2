@@ -1,6 +1,6 @@
 # LearnX — Social Development Phase 8 Execution Plan
 
-**Status:** Phase 8.0 Complete (Ready for Phase 8.1 Authorization)
+**Status:** Phase 8.1 Complete (Ready for Phase 8.2 Student Social E2E Authorization)
 
 Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage stops at its exit gate for verification before advancing.
 
@@ -15,18 +15,14 @@ Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage
 
 ---
 
-## Stage 8.1 — E2E Infrastructure & Test Fixtures (**NEXT — PENDING APPROVAL**)
-- **Scope:** Prepare deterministic Playwright infrastructure against `learnx_test` and built Module Federation bundles without touching production logic or weakening DB immutability triggers.
-- **Exact Deliverables:**
-  - Update `learnx-mfe/e2e/global-setup.mjs` (and/or helper under `learnx-mfe/e2e/helpers/`) to:
-    1. Keep seeded `admin` (`ADMIN`, `can_moderate_social = FALSE`) as the ordinary non-moderator admin.
-    2. Create and designate one isolated E2E moderator `ADMIN` account in `learnx_test` using `configureSocialModerator({ username, useTestDatabase: true })`.
-    3. Provide unique per-run E2E helpers for audit-log baseline capture / correlation (since `moderation_audit_logs` is append-only across `TRUNCATE ... users, subjects CASCADE`).
-  - Run `npm --prefix learnx-mfe run build` and verify baseline `npm --prefix learnx-mfe run test:e2e` (`6/6`) passes cleanly against `0010` and Phase 7.1–7.3 changes.
-- **Dependencies:** Phase 8.0 approved.
-- **Required Tests:** Existing `learnx-e2e.spec.js` (`6/6`) green on updated builds + automated verification in E2E setup that `admin` lacks `canModerateSocial` while designated test moderator has it.
-- **Acceptance Criteria:** Fresh `test:e2e` passes `0` failures, `0` console/page/`5xx` errors, with deterministic moderator fixture isolated to `learnx_test`.
-- **Stop Condition:** Stop after infrastructure verification before authoring new Phase 8.2/8.3 specs unless authorized to proceed.
+## Stage 8.1 — E2E Infrastructure & Test Fixtures (**COMPLETE**)
+- **Scope:** Prepared deterministic Playwright infrastructure against `learnx_test` and built Module Federation bundles without touching production logic or weakening DB immutability triggers.
+- **Delivered:**
+  - Added [`learnx-mfe/e2e/helpers/e2eInfra.mjs`](../../../learnx-mfe/e2e/helpers/e2eInfra.mjs) and hardened [`learnx-mfe/e2e/global-setup.mjs`](../../../learnx-mfe/e2e/global-setup.mjs) to enforce strict `assertSafeE2eDatabaseTarget` + `SELECT current_database()` validation before cleanup, `0001`–`0010` migration parity (`pending: 0`), `dist/` artifact presence, `/api/health/ready` JSON DB readiness, `remoteEntry.js` Module Federation readiness, and `try/catch` process/pool teardown on startup failures.
+  - Kept seeded `admin` (`can_moderate_social = FALSE`) as ordinary non-moderator `ADMIN` and provisioned isolated E2E moderator `e2e_moderator` in `learnx_test` via `configureSocialModerator({ transfer: true, useTestDatabase: true })`, asserting the single-moderator DB invariant.
+  - Added audit-log baseline & per-run correlation helpers (`createRunToken()`, `capturePgAuditBaseline()`, `filterRunAuditLogs()`) respecting append-only `moderation_audit_logs` triggers (`42501`), plus serial Playwright execution (`workers: 1`, `fullyParallel: false`).
+  - Added [`learnx-mfe/e2e/phase8-1-infra.spec.js`](../../../learnx-mfe/e2e/phase8-1-infra.spec.js) (`2/2` tests) verifying DB safety, migration readiness, idempotent setup, audit survival across mutable cleanup, Host/Admin/Student MF runtimes, and 3-identity authorization boundaries.
+- **Verified Results:** `npx` / `npm --prefix learnx-mfe run test:e2e -- e2e/phase8-1-infra.spec.js` (`2/2` passed), followed by two consecutive full `npm --prefix learnx-mfe run test:e2e` runs (`8/8` passed in `51.6s`, then `8/8` passed in `50.9s`, zero failures/skips). Phases `8.2`–`8.4` remain pending.
 
 ---
 

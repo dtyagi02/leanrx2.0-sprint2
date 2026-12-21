@@ -24,13 +24,13 @@
 
 ---
 
-## 4. E2E Infrastructure Gaps (Must Resolve in Phase 8.1 Before 8.2–8.4)
+## 4. E2E Infrastructure Gaps (**Resolved in Phase 8.1**)
 
-| Gap ID | Severity | Component | Evidence | Impact | Required Remediation | Target Stage |
-|---|---|---|---|---|---|---|
-| **E2E-INF-01** | **HIGH** | `learnx-mfe/e2e/global-setup.mjs` | Only seeds demo `admin` and `student`; `0010` defaults `can_moderate_social = FALSE` | Real-browser E2E currently has **no** authenticated moderator account able to load `/admin/moderation` without mutating dev DB | Provision one isolated E2E test moderator account (`can_moderate_social = TRUE`) in `learnx_test` inside `global-setup.mjs` using `configureSocialModerator({ ..., useTestDatabase: true })` while keeping seeded `admin` as non-moderator | Phase 8.1 |
-| **E2E-INF-02** | **MEDIUM** | Immutable Audit Isolation (`moderation_audit_logs` + `global-setup.mjs`) | `moderation_audit_logs` has zero FKs and rejects `UPDATE`/`DELETE`/`TRUNCATE` (`42501`); `global-setup.mjs` `TRUNCATE ... users, subjects CASCADE` leaves prior `moderation_audit_logs` rows intact | Repeated Playwright runs accumulate historical audit rows in `learnx_test`, breaking any naive count assertion | Use unique per-run identifiers/tokens + pre-test audit baseline capture in E2E helpers without disabling DB triggers | Phase 8.1 |
-| **E2E-INF-03** | **LOW** | Existing Phase 6 E2E Currency (`learnx-mfe/e2e/learnx-e2e.spec.js`) | `test:e2e` last passed against Phase 6 baseline (pre-Phase 7.1–7.3) | Must be re-executed after `0010`, updated `socialSlice`/`PostCard`/`EditableCommentBody`, and updated federated `AdminApp`/`StudentApp` bundles | Run `npm run build` + updated `test:e2e` cleanly after Phase 8.1 setup | Phase 8.1 / 8.4 |
+| Gap ID | Severity | Component | Evidence | Status / Remediation Verified | Target Stage |
+|---|---|---|---|---|---|
+| **E2E-INF-01** | **RESOLVED** | `learnx-mfe/e2e/global-setup.mjs` + `e2eInfra.mjs` | Seeded `admin` stays non-moderator; isolated `e2e_moderator` created & designated via `configureSocialModerator({ transfer: true, useTestDatabase: true })` in `learnx_test` | **Closed & Verified in Playwright (`phase8-1-infra.spec.js`)**: DB invariant (`COUNT(*) WHERE can_moderate_social = TRUE` === `1`) + ordinary `admin` `403`/hidden nav + moderator `200`/`Moderation` nav proven | Phase 8.1 |
+| **E2E-INF-02** | **RESOLVED** | Immutable Audit Isolation (`moderation_audit_logs` + `e2eInfra.mjs`) | `capturePgAuditBaseline()`, `createRunToken()`, and `filterRunAuditLogs()` correlate per-run audit records without disabling triggers or using global counts | **Closed & Verified in Playwright (`phase8-1-infra.spec.js`)**: audit rows survive mutable-table cleanup and `42501` immutability triggers remain active | Phase 8.1 |
+| **E2E-INF-03** | **RESOLVED** | Existing Phase 6 E2E Currency (`learnx-mfe/e2e/learnx-e2e.spec.js`) | Existing `6` LMS + Social Phase 5–6 Playwright scenarios re-run on current `0010` + Phase 7.1–7.4.1 codebase | **Closed & Verified in Playwright**: `8/8` passed cleanly across two consecutive full `test:e2e` runs (`51.6s`, `50.9s`); full Phases 8.2–8.4 workflows remain open above (`E2E-COV-01`..`03`) | Phase 8.1 |
 
 ---
 

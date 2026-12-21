@@ -15,17 +15,20 @@
 - **Unit/Integration (`learnx-api/tests/`)**:
   - Automatically targets `PG_TEST_DATABASE` (`learnx_test` by default when `NODE_ENV=test`) via `buildTestPostgresPoolConfig()` and `assertTestDatabaseName()` safeguards so tests never touch the development database (`learnx`).
   - Uses `node-pg-migrate` migrations `0001`–`0010` on `learnx_test` and runs tests sequentially (`fileParallelism: false`) cleanly on PostgreSQL without any MongoDB server or driver.
-- **Playwright E2E (`learnx-mfe/e2e/global-setup.mjs`)**:
-  - Applies pending PostgreSQL migrations to `learnx_test`, resets test tables cleanly, seeds demo accounts (`SEED_DEMO_ACCOUNTS=true`) and curriculum, and starts `learnx-api` on `http://localhost:8080`.
-  - Starts Vite preview servers for `admin` (`5001`), `student` (`5002`), and `host` (`5000`) serving production Module Federation builds from `dist/`.
+- **Playwright E2E (`learnx-mfe/e2e/global-setup.mjs` + `learnx-mfe/e2e/helpers/e2eInfra.mjs`)**:
+  - **Database Safety:** Strictly validates `NODE_ENV !== 'production'` and `PG_TEST_DATABASE` (`learnx_test` or `<name>_test`, refusing `'learnx'`, `PGDATABASE`, empty values, or `prod`-named targets), verifies `pending.length === 0` (`0001`–`0010`), and checks `SELECT current_database()` before running `TRUNCATE ... RESTART IDENTITY CASCADE` on mutable tables.
+  - **Isolated Designated Moderator Fixture:** Keeps demo `admin` (`Admin@123`) with `can_moderate_social = FALSE` and provisions an isolated `e2e_moderator` (`Moderator@123`, configurable via `E2E_MODERATOR_USERNAME`/`E2E_MODERATOR_PASSWORD`) using `configureSocialModerator({ transfer: true, useTestDatabase: true })`, asserting the single-moderator DB invariant on every setup.
+  - **Audit-Log Isolation & Parallelism:** Because `moderation_audit_logs` has zero foreign keys and rejects `UPDATE`/`DELETE`/`TRUNCATE` (`42501`), mutable-table resets leave prior audit rows intact; helpers `createRunToken()`, `capturePgAuditBaseline()`, and `filterRunAuditLogs()` correlate each run's entries cleanly without global counts. Playwright runs serially (`workers: 1`, `fullyParallel: false`) to prevent single-moderator and shared-DB collisions.
+  - **Startup & MFE Readiness:** Verifies `dist/` bundles exist on disk before spawning `vite preview` servers (`5001` Admin, `5002` Student, `5000` Host) alongside `:8080`, validates `/api/health/ready` JSON (`status: 'ready'`, `postgres: 'connected'`) and `AdminApp` / `StudentApp` `remoteEntry.js` payloads, and tears down started child processes cleanly on startup errors.
   - Prerequisites before `npm run test:e2e`: ensure PostgreSQL is running locally (`localhost:5432`, `learnx_test` exists), run `npm run build` in `learnx-mfe` so `dist/` reflects the latest source changes, and ensure ports `5000`, `5001`, `5002`, and `8080` are free.
 
 ---
 
 ## 3. Seeded Test Accounts (Dev / E2E Only)
 
-Demo accounts are created only when `NODE_ENV=development` or `SEED_DEMO_ACCOUNTS=true` and existing passwords are never overwritten:
-- **Admin**: `admin` / `Admin@123`
+Demo accounts and isolated E2E moderator fixture are created in `learnx_test` only (`SEED_DEMO_ACCOUNTS=true`) and existing passwords are never overwritten:
+- **Ordinary Admin (non-moderator)**: `admin` / `Admin@123` (`canModerateSocial = false`)
+- **Designated E2E Social Moderator**: `e2e_moderator` / `Moderator@123` (`canModerateSocial = true`, overridable via `E2E_MODERATOR_USERNAME` / `E2E_MODERATOR_PASSWORD`)
 - **Student**: `student` / `Student@123`
 
 Playwright E2E tests register unique timestamped student accounts (`e2e_alice_<ts>`, `e2e_bob_<ts>`) per run.
@@ -43,7 +46,7 @@ npm test
 cd ..\learnx-mfe
 npm run test:run
 
-# 3. Production builds + Real-browser Playwright E2E (6 scenarios including Social Phase 5 Likes & Phase 6 Feeds/Profile Posts)
+# 3. Production builds + Real-browser Playwright E2E (8 scenarios: 6 existing LMS/Social Phase 5–6 + 2 Phase 8.1 infra hardening)
 npm run build
 npm run test:e2e
 ```

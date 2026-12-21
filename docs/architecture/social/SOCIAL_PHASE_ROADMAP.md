@@ -10,7 +10,7 @@ flowchart LR
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
   P7["Social Phase 7<br/>Moderation<br/>(Complete - P7.1 to P7.4)"]
-  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.0 Reconciled - Ready for P8.1)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.1 Infra Complete - P8.2 to P8.4 Pending)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
@@ -91,11 +91,11 @@ flowchart LR
 
 ---
 
-## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PHASE 8.0 COMPLETE (PHASES 8.1–8.4 PENDING)**
+## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PHASE 8.1 COMPLETE (PHASES 8.2–8.4 PENDING)**
 - **Dependencies:** Social Phases 2–7.
 - **Stage 8.0 Reconciliation Artifacts (Complete):** [`SOCIAL_PHASE8_PREFLIGHT_REPORT.md`](./SOCIAL_PHASE8_PREFLIGHT_REPORT.md), [`SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md`](./SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md), [`SOCIAL_PHASE8_GAP_REGISTER.md`](./SOCIAL_PHASE8_GAP_REGISTER.md), [`SOCIAL_PHASE8_EXECUTION_PLAN.md`](./SOCIAL_PHASE8_EXECUTION_PLAN.md).
-- **Planned Execution Stages:**
-  - **Phase 8.1:** Isolated `learnx_test` designated moderator setup in `global-setup.mjs`, audit-log baseline helpers, and fresh baseline E2E verification.
+- **Stage 8.1 E2E Infrastructure & Fixtures (Complete):** Added `learnx-mfe/e2e/helpers/e2eInfra.mjs`, hardened `learnx-mfe/e2e/global-setup.mjs` (explicit test-DB safety checks, `SELECT current_database()`, `dist/` presence, JSON `/api/health/ready` + `remoteEntry.js` readiness, isolated `e2e_moderator` via `configureSocialModerator({ transfer: true, useTestDatabase: true })`, audit-log baseline/correlation helpers, `try/catch` startup cleanup), and verified `phase8-1-infra.spec.js` (`2/2`) plus two consecutive full `test:e2e` runs (`8/8` passed in `51.6s` and `50.9s`).
+- **Remaining Execution Stages:**
   - **Phase 8.2:** Real-browser Student social workflows E2E (`S1`–`S9`, `S13`: profiles, follows, subject discussions, comments/1-level replies, placeholder-free thread delete, pagination, session isolation).
   - **Phase 8.3:** Reporting & Moderation E2E (`S12`, `A3`, `A5`–`A9`: `ReportDialog`, designated moderator vs ordinary `ADMIN`, queue filters, report transitions, hide/restore/remove, read-only audit viewer).
   - **Phase 8.4:** Archival, privacy, GraphQL isolation, full DB/backend/frontend/build/Playwright regression gate, and documentation closure.
