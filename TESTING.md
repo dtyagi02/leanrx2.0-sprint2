@@ -46,7 +46,7 @@ npm test
 cd ..\learnx-mfe
 npm run test:run
 
-# 3. Production builds + Real-browser Playwright E2E (18 scenarios: 6 LMS/Social Phase 5–6 + 2 Phase 8.1 infra + 5 Phase 8.2 Student Social Workflows + 5 Phase 8.3 Reporting & Moderation)
+# 3. Production builds + Real-browser Playwright E2E (23 scenarios: 6 LMS/Social Phase 5–6 + 2 Phase 8.1 infra + 5 Phase 8.2 Student Social Workflows + 5 Phase 8.3 Reporting & Moderation + 5 Phase 8.4 Archival, Live Revocation, Comment Pagination, Wildcard Search & GraphQL Isolation)
 npm run build
 npm run test:e2e
 ```

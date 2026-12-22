@@ -1,6 +1,6 @@
 # LearnX — Social Development Phase 8 Execution Plan
 
-**Status:** Phase 8.3 Complete (Ready for Phase 8.4 Final Security, Archival & Acceptance Gate)
+**Status:** Phase 8 Complete (Local Full-Repo Release Acceptance Passed — Production/Staging Deployment & CI Pending)
 
 Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage stops at its exit gate for verification before advancing.
 
@@ -49,17 +49,15 @@ Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage
 
 ---
 
-## Stage 8.4 — Security, Privacy, Archival & Final Acceptance Gate (`S10`, `S11`, `S14`, `A2`, `A4`, `G1`)
-- **Scope:** Complete remaining cross-boundary privacy/archival E2E checks (`E2E-COV-03`), re-run all backend, frontend, build, migration, DB-parity, and Playwright E2E checks cleanly on final HEAD, and close Phase 8 docs.
-- **Exact Deliverables:**
-  - Playwright coverage for: Admin `Delete` `409` -> `Archive` -> Student read-only + reportable course discussions -> `Unarchive`, unenrolled `403` on discussions/reports, blocked student `403`/logout revocation on social & reporting, designated moderator `403` on `/api/social/*`, and GraphQL LMS isolation.
-  - Final full-repo verification run:
-    1. `learnx` & `learnx_test` migration parity (`0001`–`0010`, `Pending: 0`) + DB `moderation_audit_logs` trigger/immutability probe.
-    2. `npm --prefix learnx-api test` (100% pass, `0` skipped).
-    3. `npm --prefix learnx-mfe run test:run` (100% pass, `0` skipped).
-    4. `npm --prefix learnx-mfe run build` (`admin`, `student`, `host` succeeded).
-    5. `npm --prefix learnx-mfe run test:e2e` (all LMS + Social + Moderation Playwright scenarios green, `0` page/console/`5xx` errors).
-  - Update `SOCIAL_PHASE8_ACCEPTANCE_MATRIX.md`, `SOCIAL_PHASE8_GAP_REGISTER.md`, `SOCIAL_PHASE_ROADMAP.md`, and `TESTING.md` with verified final numbers.
-- **Dependencies:** Phases `8.1`, `8.2`, `8.3` complete.
-- **Acceptance Criteria:** Zero `CRITICAL` or `HIGH` gaps remaining; every scenario `S1`–`S14`, `A1`–`A9`, `G1` marked **Verified in Playwright** (and DB/API verified where noted); clean `main` working tree pushed to `origin/main`.
-- **Stop Condition:** Final Phase 8 Acceptance Report delivered; awaiting release/deployment approval.
+## Stage 8.4 — Security, Privacy, Archival & Final Acceptance Gate (`A2`, `A4`, `S14`, `G1`) (**COMPLETE**)
+- **Scope:** Closed remaining cross-boundary privacy, archival, comment pagination, wildcard search, live revocation, and GraphQL isolation E2E gaps (`E2E-COV-03`), and executed the full-repository verification gate across PostgreSQL, Express backend, React/RTL frontend, all 3 MFE production builds, and two consecutive full Playwright runs.
+- **Delivered:**
+  - [`learnx-mfe/e2e/phase8-4-archival-and-auth-revocation.spec.js`](../../../learnx-mfe/e2e/phase8-4-archival-and-auth-revocation.spec.js) (`2` tests) — Admin `SubjectsPage` delete `409` conflict CTA -> `Archive Subject` -> Host catalog hide & `409` mutations -> `Unarchive Subject` (`A2`); designated moderator `/student/*` `RoleAccessDenied` & `/api/social/*` `403` isolation (`A4`); live mid-session revocation via `configureSocialModerator({ revoke: true })` and live Admin student block (`S14`).
+  - [`learnx-mfe/e2e/phase8-4-pagination-search-graphql.spec.js`](../../../learnx-mfe/e2e/phase8-4-pagination-search-graphql.spec.js) (`3` tests) — Comment `Load more comments` pagination (`22` active top-level comments + replies + identical timestamps + deleted/hidden/removed exclusions + archived read); literal `%` and `_` SQL wildcard escaping in Student UI & API; GraphQL `studentWorkspace` security, social/moderation exclusion, unauthenticated/blocked/ADMIN/moderator denial, and REST coexistence (`G1`).
+- **Final Local Gate Verified Results:**
+  1. `learnx` & `learnx_test` migrations: `0001`–`0010` applied, `Pending (0)`.
+  2. `npm --prefix learnx-api test`: `26` files, `146` tests passed (`0` failed, `0` skipped, `403.76s`).
+  3. `npm --prefix learnx-mfe run test:run`: `27` files, `152` tests passed (`0` failed, `0` skipped, `207.47s`).
+  4. `npm --prefix learnx-mfe run build`: `admin` (`58.75s`), `student` (`1m 3s`), `host` (`44.00s`) succeeded.
+  5. `npm --prefix learnx-mfe run test:e2e`: `23/23` passed in Run 1 (`5.0m`), and `23/23` passed in consecutive Run 2 (`4.8m`) (`0` failed, `0` skipped).
+- **Important Caveat:** All verification ran locally against `learnx_test` (`postgres` superuser); CI workflows, staging environment verification, and production least-privilege DB role provisioning remain outside local test execution.

@@ -10,7 +10,7 @@ flowchart LR
   P5["Social Phase 5<br/>Post Likes<br/>(Complete - 0009)"]
   P6["Social Phase 6<br/>Personalized Feeds & Search<br/>(Complete)"]
   P7["Social Phase 7<br/>Moderation<br/>(Complete - P7.1 to P7.4)"]
-  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(P8.1 to P8.3 Complete - P8.4 Pending)"]
+  P8["Social Phase 8<br/>E2E & Final Acceptance<br/>(Complete - P8.0 to P8.4)"]
 
   P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
@@ -91,11 +91,10 @@ flowchart LR
 
 ---
 
-## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **PHASE 8.3 COMPLETE (PHASE 8.4 PENDING)**
+## Social Phase 8: Full Integration, Playwright E2E & Final Acceptance — **COMPLETE (LOCAL ACCEPTANCE GATE PASSED)**
 - **Dependencies:** Social Phases 2–7.
 - **Stage 8.0–8.1 Complete:** Reconciled acceptance baseline + hardened `global-setup.mjs` / `e2eInfra.mjs` / `phase8-1-infra.spec.js`.
 - **Stage 8.2 Student Social Workflows E2E (Complete):** Added `learnx-mfe/e2e/helpers/socialE2eHelpers.mjs`, `phase8-2-profiles-follows.spec.js`, `phase8-2-discussions-comments.spec.js`, and `phase8-2-feeds-sessions-privacy.spec.js` covering Acceptance Matrix `S1`–`S11` and `S13` (`5/5` focused, `13/13` passed twice consecutively in `2.0m`).
 - **Stage 8.3 Reporting & Moderation E2E (Complete):** Added `phase8-3-reporting.spec.js`, `phase8-3-moderator-authorization.spec.js`, `phase8-3-content-moderation.spec.js`, and `phase8-3-audit-logs.spec.js` covering Acceptance Matrix `S12`, `A3`, `A5`–`A9`, `S10`–`S11` reporting, and `A4` API boundary (`5/5` focused in `1.5m`, `18/18` passed twice consecutively in `2.8m` and `3.3m`).
-- **Remaining Execution Stage:**
-  - **Phase 8.4:** Admin archival UI (`A2`), live moderator revocation, moderator `/student/*` `RoleAccessDenied` (`A4`), live blocked-user social/report revocation (`S14`), comment pagination, literal `%`/`_` search, GraphQL isolation (`G1`), full DB/backend/frontend/build/Playwright regression gate, and documentation closure.
-- **Acceptance Criteria:** Zero `CRITICAL`/`HIGH` gaps, 100% pass rates across backend integration, frontend unit/RTL, all 3 production builds, and full LMS + Social + Moderation Playwright E2E suites.
+- **Stage 8.4 Final Security, Integration & Release Acceptance (Complete):** Added `phase8-4-archival-and-auth-revocation.spec.js` and `phase8-4-pagination-search-graphql.spec.js` covering `A2`, `A4`, `S14` live revocation, comment `Load more` pagination, literal `%`/`_` search escaping, and GraphQL `G1` isolation (`5/5` focused in `1.3m`); verified full backend suite (`26/26` files, `146/146` tests), full frontend suite (`27/27` files, `152/152` tests), all `3` production builds, migration parity (`0001`–`0010`, `Pending: 0`), and two consecutive full Playwright runs (`23/23` in `5.0m` and `23/23` in `4.8m`).
+- **Acceptance Criteria:** Zero `CRITICAL`/`HIGH` gaps remaining; all acceptance scenarios verified locally across DB, API, RTL, and Playwright E2E (staging/production infrastructure & CI remain outside local verification scope).

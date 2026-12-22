@@ -1,6 +1,6 @@
 # LearnX — Social Development Phase 8 Gap Register
 
-**Reconciliation Date:** 2026-12-22 (`main` @ `826b046`)
+**Reconciliation Date:** 2026-12-22 (`Phase 8.4 Complete` — Local Release Acceptance Passed)
 
 ---
 
@@ -20,7 +20,7 @@
 |---|---|---|---|---|---|
 | **E2E-COV-01** | **RESOLVED** | Phase 7 Student Reporting & Admin Moderation E2E (`S12`, `A3`, `A5`–`A9`) | Verified in Playwright (`phase8-3-reporting.spec.js`, `phase8-3-moderator-authorization.spec.js`, `phase8-3-content-moderation.spec.js`, `phase8-3-audit-logs.spec.js`) | **Closed in Phase 8.3 (`5/5` focused, `18/18` consecutive full E2E runs)**: Student reporting (`POST`, `COMMENT`, replies, 7 reasons, duplicate `409`, multi-reporter, archived subject), ordinary `ADMIN` vs moderator `403`/UI checks, queue filters, explicit report lifecycle & stale `409`, direct hide independence, `HIDE`/`RESTORE`/`REMOVE`, placeholder-free thread removal, and read-only paginated Audit Logs verified | Phase 8.3 (Done) |
 | **E2E-COV-02** | **RESOLVED** | Phase 2–4 & 6 Student Browser Journeys (`S1`–`S11`, `S13`) | Verified in Playwright (`phase8-2-profiles-follows.spec.js`, `phase8-2-discussions-comments.spec.js`, `phase8-2-feeds-sessions-privacy.spec.js`) | **Closed in Phase 8.2 (`5/5` focused, `13/13` consecutive full E2E runs)**: profile edit/validation/reload, peer privacy, blocked exclusion, follow/unfollow & lists, General/Subject CRUD & enrollment `403`/archived `409`, 1-level comments/replies & placeholder-free parent delete, submit-only search, `Load more` cursor pagination, unfollow invalidation, and Redux `resetSocialData` switch isolation verified | Phase 8.2 (Done) |
-| **E2E-COV-03** | **MEDIUM** | Admin Archival UI, Live Moderator Revocation, Blocked Session & Final Security Parity | Student archived read-only/`409` & reporting verified in Phases 8.2–8.3; Admin Archival UI in RTL (`SubjectsArchivalPage.test.jsx`) | Remaining Phase 8.4 Playwright checks: Admin subject `Delete` `409` -> `Archive` -> `Unarchive` UI flow (`A2`), live mid-session moderator revocation, designated moderator `/student/*` `RoleAccessDenied` UI (`A4`), blocked student live session social/reporting denial (`S14`), comment `Load more` pagination, literal `%`/`_` search escape & full LMS/Social/GraphQL parity gate | Phase 8.4 |
+| **E2E-COV-03** | **RESOLVED** | Admin Archival UI, Live Moderator Revocation, Blocked Session, Comment Pagination, Wildcard Search & GraphQL Isolation (`A2`, `A4`, `S14`, `G1`) | Verified in Playwright (`phase8-4-archival-and-auth-revocation.spec.js`, `phase8-4-pagination-search-graphql.spec.js`) | **Closed in Phase 8.4 (`5/5` focused, `23/23` consecutive full E2E runs)**: Admin delete `409` -> `Archive`/`Unarchive` UI, designated moderator `/student/*` `RoleAccessDenied` & `/api/social/*` `403`, live moderator/blocked-student session revocation, comment `Load more` pagination, literal `%`/`_` wildcard search escaping, and GraphQL `studentWorkspace` isolation verified | Phase 8.4 (Done) |
 
 ---
 
