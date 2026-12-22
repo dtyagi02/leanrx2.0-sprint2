@@ -167,3 +167,72 @@ export async function enrollStudentWithStatus(request, { student, subject, statu
 
   return { enrollment, cookies };
 }
+
+export async function signInAdminInBrowser(browser, { username, password, route = '/admin' }) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const monitor = attachRuntimeMonitors(page);
+
+  await page.goto(route);
+  await page.locator('input[name="username"]').fill(username);
+  await page.locator('input[name="password"]').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
+
+  return { context, page, monitor };
+}
+
+export async function signInOrdinaryAdminInBrowser(browser, { route = '/admin' } = {}) {
+  const { admin } = getE2eIdentities();
+  return signInAdminInBrowser(browser, {
+    username: admin.username,
+    password: admin.password,
+    route,
+  });
+}
+
+export async function signInModeratorInBrowser(browser, { route = '/admin' } = {}) {
+  const { moderator } = getE2eIdentities();
+  return signInAdminInBrowser(browser, {
+    username: moderator.username,
+    password: moderator.password,
+    route,
+  });
+}
+
+/**
+ * Finds a specific report card inside ModerationQueuePage (advancing cursor pagination if needed)
+ * and opens its ReportDetailModal. Never assumes reports land on page 1.
+ */
+export async function openReportDetailInQueue(modPage, reportId, { maxPages = 20 } = {}) {
+  // Wait for ModerationQueuePage initial fetch to settle before scanning rendered report cards
+  await expect(
+    modPage
+      .getByRole('button', { name: 'Inspect Report' })
+      .first()
+      .or(modPage.getByRole('heading', { name: 'No reports match your filters' }))
+  ).toBeVisible();
+
+  const targetCard = modPage.locator('.card', { hasText: `Report ${reportId}` }).first();
+
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    if ((await targetCard.count()) > 0 && (await targetCard.isVisible())) {
+      await targetCard.getByRole('button', { name: 'Inspect Report' }).click();
+      const modal = modPage.getByRole('dialog');
+      await expect(
+        modal.getByRole('heading', { name: 'Report Details & Moderation' })
+      ).toBeVisible();
+      await expect(modal.getByText(`Report ID: ${reportId}`)).toBeVisible();
+      return modal;
+    }
+
+    const loadMoreBtn = modPage.getByRole('button', { name: 'Load more reports' });
+    if ((await loadMoreBtn.count()) === 0) {
+      break;
+    }
+    await loadMoreBtn.click();
+    await expect(modPage.getByRole('button', { name: 'Loading...' })).toHaveCount(0);
+  }
+
+  throw new Error(`Report ${reportId} was not found in ModerationQueuePage after exhausting pages`);
+}

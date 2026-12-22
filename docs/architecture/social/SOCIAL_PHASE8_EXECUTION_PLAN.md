@@ -1,6 +1,6 @@
 # LearnX — Social Development Phase 8 Execution Plan
 
-**Status:** Phase 8.2 Complete (Ready for Phase 8.3 Moderation E2E Authorization)
+**Status:** Phase 8.3 Complete (Ready for Phase 8.4 Final Security, Archival & Acceptance Gate)
 
 Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage stops at its exit gate for verification before advancing.
 
@@ -37,18 +37,15 @@ Phase 8 executes in five strictly gated stages (`8.0` through `8.4`). Each stage
 
 ---
 
-## Stage 8.3 — Content Reporting & Admin Moderation Workflows E2E (`S12`, `A3`, `A5`–`A9`)
-- **Scope:** Implement end-to-end real-browser moderation journeys spanning Host, Student (`:5002`), Admin (`:5001`), Express API (`:8080`), and PostgreSQL `learnx_test` (`E2E-COV-01`).
-- **Exact Deliverables:** Playwright moderation E2E suite covering:
-  - Student `ReportDialog` on peer post & peer comment/reply (absent on own content, duplicate `409` handling, reported content stays visible).
-  - Non-moderator `admin` has hidden `Moderation` nav & `RoleAccessDenied` / `403` on `/admin/moderation`.
-  - Designated moderator opens `/admin/moderation`, filters/paginates queue, inspects `ReportDetailModal`, performs `PENDING -> UNDER_REVIEW -> RESOLVED_ACTION_TAKEN` (`HIDE_CONTENT`) and `DISMISSED`.
-  - Direct `HIDE_CONTENT` -> student invisibility (feeds, search, `postsCount`, post detail `404`) without resolving open reports -> `RESTORE_CONTENT` -> visibility restored.
-  - Direct `REMOVE_CONTENT` on parent comment with inline confirmation -> entire thread hidden from student without placeholders, no Restore control shown -> `Audit Logs` read-only tab displays new baseline-isolated entries cleanly.
-- **Dependencies:** Phase 8.2 complete (or Phase 8.1 moderator fixture ready).
-- **Required Tests:** Full Phase 8.3 Playwright moderation suite passing with zero console/page/`5xx` errors.
-- **Acceptance Criteria:** Scenarios `S12`, `A3`, `A5`–`A9` reach **Verified in Playwright**.
-- **Stop Condition:** Stop and report Phase 8.3 results before final Phase 8.4 acceptance gate.
+## Stage 8.3 — Content Reporting & Admin Moderation Workflows E2E (`S12`, `A3`, `A5`–`A9`) (**COMPLETE**)
+- **Scope:** Implemented end-to-end real-browser moderation journeys spanning Host, Student (`:5002`), Admin (`:5001`), Express API (`:8080`), and PostgreSQL `learnx_test` (`E2E-COV-01`).
+- **Delivered:**
+  - Extended [`learnx-mfe/e2e/helpers/socialE2eHelpers.mjs`](../../../learnx-mfe/e2e/helpers/socialE2eHelpers.mjs) with multi-context Admin/Moderator browser sign-in helpers (`signInAdminInBrowser`, `signInOrdinaryAdminInBrowser`, `signInModeratorInBrowser`) and cursor-paginated `openReportDetailInQueue`.
+  - [`learnx-mfe/e2e/phase8-3-reporting.spec.js`](../../../learnx-mfe/e2e/phase8-3-reporting.spec.js) (`1` test) — `ReportDialog` for posts, top-level comments, and 1-level replies; all 7 report reasons; missing reason & length validation; self-report exclusion/denial (`400`); duplicate open `409`; independent second-student `201`; blocked/unenrolled `403`; and archived subject reporting.
+  - [`learnx-mfe/e2e/phase8-3-moderator-authorization.spec.js`](../../../learnx-mfe/e2e/phase8-3-moderator-authorization.spec.js) (`1` test) — Separate contexts for `STUDENT`, ordinary `ADMIN` (`canModerateSocial: false`, hidden nav, `/admin/moderation` permission-denied UI, all moderation endpoints `403`), and designated moderator (`canModerateSocial: true`, nav/queue/audit `200`, `/api/social/*` `403`).
+  - [`learnx-mfe/e2e/phase8-3-content-moderation.spec.js`](../../../learnx-mfe/e2e/phase8-3-content-moderation.spec.js) (`2` tests) — Queue filters & empty state, report lifecycle transitions (`PENDING -> UNDER_REVIEW -> DISMISSED`, `PENDING -> RESOLVED_ACTION_TAKEN`), terminal `409`, stale concurrent `409`, direct moderation leaving open reports untouched, `HIDE_CONTENT` -> `RESTORE_CONTENT` visibility propagation, separate `REMOVE_CONTENT` (`409` restore, `404` student reads), and placeholder-free parent comment thread removal (`C_parent` + replies hidden, sibling preserved).
+  - [`learnx-mfe/e2e/phase8-3-audit-logs.spec.js`](../../../learnx-mfe/e2e/phase8-3-audit-logs.spec.js) (`1` test) — Read-only Audit Logs tab filters, `Load more audit logs` pagination across `>20` entries, absence of edit/delete buttons, exact `runToken` correlation via `fetchRunAuditLogsViaApi()`, non-fabrication of `reportExternalId` on direct content moderation, and survival across mutable cleanup.
+- **Verified Results:** Focused Phase 8.3 run (`5/5` passed in `1.5m`) + two consecutive full `npm --prefix learnx-mfe run test:e2e` runs (`18/18` passed in `2.8m`, then `18/18` passed in `3.3m`, zero failures/skips). Phase `8.4` remains pending.
 
 ---
 
